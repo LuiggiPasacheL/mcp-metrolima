@@ -1,7 +1,7 @@
 import unittest
 from datetime import datetime, time, timezone
 
-from metrolima_mcp.catalog import Catalog, Service, ServiceWindow, load_catalog
+from metrolima_mcp.catalog import Catalog, Service, ServiceWindow, load_catalog, load_seed_data
 from metrolima_mcp.planner import plan_trip
 
 
@@ -15,7 +15,11 @@ class PlannerTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.catalog = load_catalog()
+        data = load_seed_data()
+        services = [service for service in data["services"] if service["code"] in {"C", "EX1", "EX12"}]
+        station_ids = {station for service in services for station in service["stops"]}
+        stations = [station for station in data["stations"] if station["id"] in station_ids]
+        cls.catalog = load_catalog({"stations": stations, "services": services})
 
     def test_sorts_direct_trips_by_stops_and_resolves_aliases(self):
         plan = plan_trip(self.catalog, " estación CENTRAL ", "MATELLINI", datetime(2026, 12, 14, 7, 30))

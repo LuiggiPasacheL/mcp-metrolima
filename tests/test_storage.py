@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
 from metrolima_mcp.catalog import LIMA, load_seed_data
+from metrolima_mcp.planner import plan_trip
 from metrolima_mcp.storage import get_catalog, get_database_path
 
 
@@ -47,6 +48,18 @@ class StorageTest(unittest.TestCase):
         self.assertEqual(previous.id, seed.id)
         self.assertIsNone(previous.captured_at)
 
+    def test_offline_queries_leave_refresh_available_and_use_latest_saved_version(self):
+        fetch = Mock(side_effect=lambda data: data)
+        seed = get_catalog(self.path, self.monday, fetch_catalog=fetch, refresh=False)
+        self.assertEqual(seed.catalog.resolve_station("Naranjal"), "terminal-naranjal")
+        self.assertEqual(seed.status, "stale")
+        fetch.assert_not_called()
+        current = get_catalog(self.path, self.monday, fetch_catalog=fetch)
+        offline = get_catalog(self.path, self.monday + timedelta(days=7), fetch_catalog=fetch, refresh=False)
+        archived = get_catalog(self.path, self.monday, True, fetch_catalog=fetch, refresh=False)
+        self.assertEqual((offline.id, offline.status, archived.id), (current.id, "stale", seed.id))
+        fetch.assert_called_once()
+
     def test_invalid_data_keeps_the_current_version_and_history(self):
         current = get_catalog(self.path, self.monday, fetch_catalog=lambda data: data)
         next_week = self.monday + timedelta(days=7)
@@ -68,6 +81,59 @@ class StorageTest(unittest.TestCase):
         version = get_catalog(self.path, self.monday, fetch_catalog=refresh)
         self.assertEqual(version.status, "current")
         duplicate_fetch.assert_not_called()
+
+    def test_manual_refresh_updates_during_the_same_week_and_archives_the_previous_catalog(self):
+        first = get_catalog(self.path, self.monday, fetch_catalog=lambda data: data)
+        tuesday = self.monday + timedelta(days=1)
+        unexpected_fetch = Mock()
+
+        def download(data):
+            concurrent = get_catalog(self.path, tuesday, force_refresh=True, fetch_catalog=unexpected_fetch)
+            self.assertEqual((concurrent.id, concurrent.refresh_status), (first.id, "deferred"))
+            return data
+
+        second = get_catalog(self.path, tuesday, force_refresh=True, fetch_catalog=download)
+        self.assertEqual((second.id, second.refresh_status), (first.id + 1, "updated"))
+        archived = get_catalog(self.path, tuesday, use_archived_data=True)
+        self.assertEqual(archived.id, first.id)
+        after = get_catalog(self.path, tuesday, fetch_catalog=unexpected_fetch)
+        self.assertEqual(after.id, second.id)
+        unexpected_fetch.assert_not_called()
+
+        failed_fetch = Mock(side_effect=OSError("no network"))
+        with self.assertLogs("metrolima_mcp.storage", level="WARNING"):
+            failed = get_catalog(self.path, tuesday, force_refresh=True, fetch_catalog=failed_fetch)
+        self.assertEqual((failed.id, failed.status, failed.refresh_status), (second.id, "current", "failed"))
+        deferred = get_catalog(self.path, tuesday, force_refresh=True, fetch_catalog=unexpected_fetch)
+        self.assertEqual((deferred.id, deferred.refresh_status), (second.id, "deferred"))
+
+    def test_corrects_previous_sxn_schedule_in_active_cache_without_network(self):
+        old_data = load_seed_data()
+        sxn = next(
+            service for service in old_data["services"]
+            if (service["code"], service["direction"]) == ("SXN", "Norte → Sur")
+        )
+        sxn.update(stops=["terminal-naranjal", "central"], schedule=[[[0, 1, 2, 3, 4], "05:00", "10:00"]])
+        get_catalog(self.path, self.monday, fetch_catalog=lambda _: old_data)
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("UPDATE catalog_versions SET payload = ?", (json.dumps(old_data),))
+            db.execute("PRAGMA user_version = 1")
+
+        fetch = Mock()
+        version = get_catalog(self.path, self.monday, fetch_catalog=fetch)
+        archived = get_catalog(self.path, self.monday, use_archived_data=True)
+        offline = get_catalog(self.path, self.monday, refresh=False)
+        friday = self.monday + timedelta(days=4, hours=17)
+        for catalog in (version.catalog, offline.catalog):
+            plan = plan_trip(catalog, "Naranjal", "Central", friday)
+            self.assertEqual(plan.options[0].legs[0].service_code, "SXN")
+        self.assertEqual((version.id, version.captured_at), (2, self.monday.isoformat()))
+        self.assertTrue(all(
+            leg.service_code != "SXN"
+            for trip in plan_trip(archived.catalog, "Naranjal", "Central", friday).options
+            for leg in trip.legs
+        ))
+        fetch.assert_not_called()
 
     def test_migrates_legacy_versions_with_existing_ids_timestamps_and_retry_state(self):
         legacy_path = self.path.parent / "metrolima-mcp" / "catalogo.sqlite3"

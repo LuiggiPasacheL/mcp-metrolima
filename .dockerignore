@@ -1,0 +1,9 @@
+**
+!Dockerfile
+!README.md
+!pyproject.toml
+!src/
+!src/metrolima_mcp/
+!src/metrolima_mcp/*.py
+!src/metrolima_mcp/data/
+!src/metrolima_mcp/data/trunk_network.json
