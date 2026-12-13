@@ -1,3 +1,5 @@
+from collections import defaultdict, deque
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal
@@ -6,7 +8,7 @@ from .catalog import LIMA, Catalog, CatalogStatus, Service, ServiceWindow
 
 RANKING_CRITERIA = "Menos transbordos y luego menos paradas."
 SCHEDULE_NOTE = (
-    "Cobertura parcial y horarios semanales por servicio. La franja se evalúa a la hora "
+    "Red troncal y horarios semanales por servicio. La franja se evalúa a la hora "
     "consultada para todos los tramos. Confirma el paso por tu estación y la conexión, "
     "especialmente cerca del cierre o en feriados."
 )
@@ -74,6 +76,51 @@ def _build_leg(
     )
 
 
+def _itineraries(
+    catalog: Catalog, origin: str, destination: str,
+    services: list[tuple[Service, ServiceWindow | None]],
+) -> Iterator[Itinerary]:
+    boardings = defaultdict(list)
+    for service, window in services:
+        for index, station in enumerate(service.stops):
+            boardings[station].append((service, window, index))
+
+    # Each edge is one bus ride to any later stop on the same service.
+    # Search backwards to find how many rides a station needs to reach the destination.
+    rides_left = {destination: 0}
+    queue = deque([destination])
+    while queue:
+        station = queue.popleft()
+        for service, _, index in boardings[station]:
+            for previous in service.stops[:index]:
+                if previous not in rides_left:
+                    rides_left[previous] = rides_left[station] + 1
+                    queue.append(previous)
+    if origin not in rides_left:
+        return
+
+    def visit(station: str, budget: int, legs: tuple[Leg, ...], visited: set[str]) -> Iterator[Itinerary]:
+        for service, window, start in boardings[station]:
+            if legs and (legs[-1].service_code, legs[-1].direction) == (service.code, service.direction):
+                continue
+            seen = visited.copy()
+            for end in range(start + 1, len(service.stops)):
+                stop = service.stops[end]
+                if stop in seen:
+                    break
+                seen.add(stop)
+                if rides_left.get(stop, budget) >= budget:
+                    continue
+                path = (*legs, _build_leg(catalog, service, window, start, end))
+                if stop == destination:
+                    yield Itinerary(path, len(path) - 1, sum(leg.stop_count for leg in path))
+                    break
+                yield from visit(stop, budget - 1, path, seen)
+
+    # A one-transfer express can still save stops over a direct bus.
+    yield from visit(origin, max(2, rides_left[origin]), (), {origin})
+
+
 def plan_trip(
     catalog: Catalog, origin: str, destination: str, departure: datetime,
     include_schedule_exclusions: bool = False,
@@ -104,57 +151,21 @@ def plan_trip(
             excluded_by_schedule=exclusions,
         )
 
-    candidate_services = []
-    for service in catalog.services:
-        window = next((window for window in service.schedule if window.includes(departure)), None)
-        if window is not None or include_schedule_exclusions:
-            positions = {station: index for index, station in enumerate(service.stops)}
-            candidate_services.append((service, window, positions))
-
-    options = []
-    for first, first_window, first_positions in candidate_services:
-        start = first_positions.get(origin_id)
-        if start is None:
-            continue
-        end = first_positions.get(destination_id)
-        if end is not None and start < end:
-            direct_leg = _build_leg(catalog, first, first_window, start, end)
-            options.append(Itinerary((direct_leg,), 0, direct_leg.stop_count))
-
-        for second, second_window, second_positions in candidate_services:
-            second_end = second_positions.get(destination_id)
-            if first.code == second.code or second_end is None:
-                continue
-
-            for first_transfer in range(start + 1, len(first.stops)):
-                transfer_station = first.stops[first_transfer]
-                if transfer_station == destination_id:
-                    break
-                second_transfer = second_positions.get(transfer_station)
-                if second_transfer is None or second_transfer >= second_end:
-                    continue
-                visited = first.stops[start:first_transfer]
-                remaining = second.stops[second_transfer + 1 : second_end + 1]
-                if set(visited).intersection(remaining):
-                    continue
-                first_leg = _build_leg(catalog, first, first_window, start, first_transfer)
-                second_leg = _build_leg(catalog, second, second_window, second_transfer, second_end)
-                options.append(
-                    Itinerary((first_leg, second_leg), 1, first_leg.stop_count + second_leg.stop_count)
-                )
-
-    options.sort(key=lambda option: option.sort_key)
-    if exclusions is not None:
+    services = [
+        (service, next((w for w in service.schedule if w.includes(departure)), None))
+        for service in catalog.services
+    ]
+    active = [(service, window) for service, window in services if window is not None]
+    options = sorted(_itineraries(catalog, origin_id, destination_id, active), key=lambda item: item.sort_key)
+    if exclusions is not None and len(active) < len(services):
         excluded_by_services = {}
-        available = []
-        for option in options:
-            if all(leg.service_start is not None for leg in option.legs):
-                available.append(option)
-            else:
+        for option in _itineraries(catalog, origin_id, destination_id, services):
+            if any(leg.service_start is None for leg in option.legs):
                 key = tuple((leg.service_code, leg.direction) for leg in option.legs)
-                excluded_by_services.setdefault(key, option)
-        exclusions.extend(excluded_by_services.values())
-        options = available
+                previous = excluded_by_services.get(key)
+                if previous is None or option.sort_key < previous.sort_key:
+                    excluded_by_services[key] = option
+        exclusions.extend(sorted(excluded_by_services.values(), key=lambda item: item.sort_key))
 
     if not options:
         return TripPlan(

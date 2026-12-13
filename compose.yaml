@@ -1,7 +1,8 @@
-# Desde este directorio: docker compose up -d --build
+# Desde este directorio: docker compose up -d
 services:
   mcp-metrolima:
-    build: .
+    image: docker.io/luiggip/metrolima-mcp:main-0.1.4
+    platform: linux/amd64
     restart: unless-stopped
     environment:
       TRANSPORT: http

@@ -44,10 +44,10 @@ Use a station's published name, an alias, or its catalog ID for `origin` and `de
 
 ## Run with Docker
 
-Build a local image from the current checkout for a `stdio` client.
+Pull the published `linux/amd64` image for a `stdio` client.
 
 ```bash
-docker build -t metrolima-mcp:main .
+docker pull docker.io/luiggip/metrolima-mcp:main-0.1.4
 ```
 
 Configure your MCP client to start the image over standard input and output. The named volume preserves the SQLite history across runs. The example uses the bundled data for offline testing. Remove the `-e` and `METROLIMA_OFFLINE=1` arguments to enable weekly refreshes.
@@ -57,7 +57,7 @@ Configure your MCP client to start the image over standard input and output. The
   "mcpServers": {
     "metrolima": {
       "command": "docker",
-      "args": ["run", "--rm", "-i", "-e", "METROLIMA_OFFLINE=1", "-v", "metrolima-data:/data", "metrolima-mcp:main"]
+      "args": ["run", "--rm", "-i", "-e", "METROLIMA_OFFLINE=1", "-v", "metrolima-data:/data", "docker.io/luiggip/metrolima-mcp:main-0.1.4"]
     }
   }
 }
@@ -65,7 +65,7 @@ Configure your MCP client to start the image over standard input and output. The
 
 Podman supports the same build and run commands. Set the client's `command` to `podman` to use it.
 
-Run `docker compose up -d --build` to build from the current checkout and start Streamable HTTP. Set the MCP client's endpoint to `http://127.0.0.1:8080/mcp` from the host or `http://mcp-metrolima:8080/mcp` from the Compose network. Set `METROLIMA_HOST_PORT` to change the published port on the host.
+Run `docker compose up -d` to start Streamable HTTP with the published image. Set the MCP client's endpoint to `http://127.0.0.1:8080/mcp` from the host or `http://mcp-metrolima:8080/mcp` from the Compose network. Set `METROLIMA_HOST_PORT` to change the published port on the host.
 
 For Kubernetes, use the image's default entrypoint and set `TRANSPORT=http` and `PORT=8080`. To accept requests through a Service, set `METROLIMA_ALLOWED_HOSTS` to the comma-separated names and ports that clients use, such as `mcp-metrolima:8080,mcp-metrolima.assistant.svc.cluster.local:8080`. HTTP listens on all interfaces inside the image and on loopback for a local package installation. Set `HOST` to override the bind address. The HTTP endpoint is intended for a trusted network.
 
@@ -90,11 +90,11 @@ flowchart LR
 | [`storage.py`](src/metrolima_mcp/storage.py) | Refreshes the catalog and stores complete versions in SQLite. |
 | [`scraper.py`](src/metrolima_mcp/scraper.py) | Reads `robots.txt`, extracts ordered stops and operating windows, and validates the result. |
 | [`catalog.py`](src/metrolima_mcp/catalog.py) | Loads the catalog and resolves station names and aliases, including spelling without accents. |
-| [`planner.py`](src/metrolima_mcp/planner.py) | Finds direct trips and trips with one transfer using the in-memory catalog. |
+| [`planner.py`](src/metrolima_mcp/planner.py) | Finds directed paths through the operating services and ranks the itineraries. |
 
 The bundled snapshot covers the 19 services in the trunk directory, with 44 stations and 33 service directions. Each direction has an ordered list of stops and weekly operating windows. Days are numbered from `0` (Monday) through `6` (Sunday). A window includes its start time and ends just before its closing time. Multiple non-overlapping windows can apply to the same day. For overnight services, days refer to when the window starts. [Seed catalog](src/metrolima_mcp/data/trunk_network.json) · [MetroLima.info route directory](https://metrolima.info/metropolitano/rutas/)
 
-The planner returns up to three distinct service combinations, ordered by fewest transfers and then fewest stops. It considers direct trips and trips with one transfer. When a direct trip is available, a one-transfer alternative must save stops to qualify. The stop count includes the alighting station and excludes the boarding station.
+The planner returns up to three distinct service combinations, ordered by fewest transfers and then fewest stops. It searches the station graph backwards from the destination to find the minimum number of rides and considers paths with that many rides. For a direct trip it also considers one-transfer alternatives that save stops. Paths follow the published direction and visit each station at most once. The stop count includes the alighting station and excludes the boarding station. Optional schedule exclusions use the same search depth rule on the full network.
 
 The planner evaluates published service windows at the requested departure time for every leg. The feeder network has a separate directory. Travelers should confirm that the bus stops at their station and that connections and special schedules apply, especially near closing time and on holidays. A traveler who provides an address or landmark is asked for the corresponding station.
 
@@ -115,6 +115,8 @@ New databases default to `$XDG_DATA_HOME/metrolima-mcp/catalog.sqlite3` or `~/.l
 MetroLima.info data. Copyright Vanaheimr Digital LLC. [Terms of use](https://metrolima.info/aviso-legal-y-terminos-de-uso/)
 
 ## Exercises for learning pathfinding
+
+The `codex/aprendizaje-planificador` branch contains the starting implementation for these exercises.
 
 1. Model two routes using lists. The regular service runs `A → B → C` and the express runs `C → E`. Write a Python function that checks whether the origin comes before the destination in a single list. Try `A → C` and `C → A`.
 2. Plan a trip from `A` to `E` by finding a station where both routes stop. The expected result is the regular service to `C`, then the express to `E`. Add a test with the express running in reverse and another with the express outside its operating hours.
