@@ -39,6 +39,29 @@ Try asking «Estoy en Chimpu Ocllo y quiero ir a Matellini el lunes a las 7:30. 
 
 Each leg includes the boarding station, service, direction, terminus, and alighting station. Set `include_schedule_exclusions` to `true` on `plan_trip` to include `excluded_by_schedule` separately from recommendations. A leg with `service_start` and `service_end` set to `null` has no active operating window at the requested time.
 
+## Run with Docker
+
+To build the AI edition locally, run this command from this branch:
+
+```bash
+docker build -t docker.io/luiggip/metrolima-mcp:ia-0.1.0 .
+```
+
+Configure your MCP client to start the image over standard input and output. The named volume preserves the SQLite history across runs. The example uses the bundled data for offline testing. Remove the `-e` and `METROLIMA_OFFLINE=1` arguments to enable weekly refreshes.
+
+```json
+{
+  "mcpServers": {
+    "metrolima": {
+      "command": "docker",
+      "args": ["run", "--rm", "-i", "-e", "METROLIMA_OFFLINE=1", "-v", "metrolima-ia:/data", "docker.io/luiggip/metrolima-mcp:ia-0.1.0"]
+    }
+  }
+}
+```
+
+Podman supports the same build and run commands. Set the client's `command` to `podman` to use it.
+
 ## Architecture
 
 ```mermaid
