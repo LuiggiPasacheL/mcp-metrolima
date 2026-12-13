@@ -14,6 +14,7 @@ SITE_URL = "https://metrolima.info"
 USER_AGENT = "MetrolimaMCP"
 SCHEDULE_URL = f"{SITE_URL}/metropolitano/horario/"
 DIRECTORY_URL = f"{SITE_URL}/metropolitano/rutas/"
+ROUTE_PAGE_PATH = re.compile(r"/metropolitano/(ruta-[a-z]|expreso-[0-9]+|super-expreso(?:-norte)?|lechucero)/")
 SPECIAL_ROUTES = {
     "super-expreso": ("sx-super-expreso", "SX", "Súper Expreso"),
     "super-expreso-norte": ("sxn-super-expreso-norte", "SXN", "Súper Expreso Norte"),
@@ -51,7 +52,7 @@ class RouteDirectoryParser(HTMLParser):
         if tag != "a":
             return
         href = dict(attrs).get("href") or ""
-        match = re.fullmatch(r"/metropolitano/(ruta-[a-z]|expreso-[0-9]+|super-expreso(?:-norte)?|lechucero)/", href)
+        match = ROUTE_PAGE_PATH.fullmatch(href)
         if not match:
             return
         slug = match[1]

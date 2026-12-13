@@ -38,6 +38,8 @@ Try asking «Estoy en Chimpu Ocllo y quiero ir a Matellini el lunes a las 7:30. 
 
 Each leg includes the boarding station, service, direction, terminus, and alighting station. Set `include_schedule_exclusions` to `true` on `plan_trip` to include `excluded_by_schedule` separately from recommendations. A leg with `service_start` and `service_end` set to `null` has no active operating window at the requested time.
 
+The `sources` field on each leg contains links to route pages on `metrolima.info`. It can be empty when a leg has no route page.
+
 Use a station's published name, an alias, or its catalog ID for `origin` and `destination`. For example, `Naranjal`, `Terminal Naranjal`, and `terminal-naranjal` resolve to the same station. `Estación Central` and `central` also resolve to the same station. The lookup ignores accents, case, and extra whitespace. Use `search_stations` for partial names, then pass an exact match to `plan_trip`.
 
 ## Run with Docker

@@ -7,10 +7,14 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 
 from .catalog import LIMA, CatalogStatus, normalize
-from .planner import TripPlan, plan_trip as build_trip_plan
+from .planner import Itinerary, Leg, TripPlan, plan_trip as build_trip_plan
+from .scraper import ROUTE_PAGE_PATH, SITE_URL, SPECIAL_ROUTES
 from .storage import CatalogVersion, get_catalog, get_database_path
 
 SPANISH_WEEKDAYS = ("lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo")
+SPECIAL_ROUTE_LINKS = {
+    code: f"{SITE_URL}/metropolitano/{slug}/" for slug, (_, code, _) in SPECIAL_ROUTES.items()
+}
 
 mcp = MCPServer(
     "Metropolitano de Lima",
@@ -21,6 +25,7 @@ mcp = MCPServer(
         "Explain that operating windows are published for the service and that passage at a "
         "particular station needs confirmation. Mention when the catalog status is stale or archived."
         " For each leg, give the boarding station, service, direction, terminus and alighting station."
+        " Use only the route links provided in the leg's sources. Present legs without a route link as plain text."
         " If requested, present excluded_by_schedule separately and identify the legs with no active operating window."
         " Use refresh_catalog when the user explicitly asks to refresh the data. "
         " Report whether the download succeeded before using the returned catalog version."
@@ -87,6 +92,23 @@ def refresh_catalog() -> RefreshResult:
     return RefreshResult(status, messages[status], version.id, version.captured_at, version.status)
 
 
+def _route_links(leg: Leg) -> tuple[str, ...]:
+    links = tuple(dict.fromkeys(
+        url for url in leg.sources
+        if url.startswith(SITE_URL) and ROUTE_PAGE_PATH.fullmatch(url.removeprefix(SITE_URL))
+    ))
+    if not links and leg.service_code in SPECIAL_ROUTE_LINKS:
+        return (SPECIAL_ROUTE_LINKS[leg.service_code],)
+    return links
+
+
+def _with_route_links(options: list[Itinerary]) -> list[Itinerary]:
+    return [
+        replace(option, legs=tuple(replace(leg, sources=_route_links(leg)) for leg in option.legs))
+        for option in options
+    ]
+
+
 @mcp.tool()
 def plan_trip(
     origin: str, destination: str, date: str | None = None, time: str | None = None,
@@ -113,6 +135,10 @@ def plan_trip(
     )
     return replace(
         plan,
+        options=_with_route_links(plan.options),
+        excluded_by_schedule=(
+            _with_route_links(plan.excluded_by_schedule) if plan.excluded_by_schedule is not None else None
+        ),
         catalog_version=version.id,
         catalog_captured_at=version.captured_at,
         catalog_status=version.status,
