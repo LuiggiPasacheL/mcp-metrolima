@@ -18,14 +18,18 @@ from metrolima_mcp.scraper import (
 )
 
 
-def sample_pages(*, include_sxn: bool = False) -> dict[str, str]:
+def sample_pages(*, include_special_services: bool = False) -> dict[str, str]:
     data = load_seed_data()
     stations = {row["id"]: row["name"] for row in data["stations"]}
     pages = {f"{SITE_URL}/robots.txt": "User-agent: *\nAllow: /"}
     schedule = []
     routes = {"regular-c": ("ruta-c", "C"), "expreso-1": ("expreso-1", "EX1"), "expreso-12": ("expreso-12", "EX12")}
-    if include_sxn:
-        routes.update({"expreso-5": ("expreso-5", "EX5"), "sxn-super-expreso-norte": ("super-expreso-norte", "SXN")})
+    if include_special_services:
+        routes.update({
+            "expreso-5": ("expreso-5", "EX5"),
+            "sx-super-expreso": ("super-expreso", "SX"),
+            "sxn-super-expreso-norte": ("super-expreso-norte", "SXN"),
+        })
     pages[DIRECTORY_URL] = "".join(f'<a href="/metropolitano/{slug}/">{code}</a>' for slug, code in routes.values())
     for key, (route, code) in routes.items():
         schedule.append(f'<h4 id="{key}">{code}</h4>')
@@ -49,8 +53,10 @@ def sample_pages(*, include_sxn: bool = False) -> dict[str, str]:
 
             if service is not None and (code, direction) != ("SXN", SOUTHBOUND):
                 table_direction = direction
-                if code == "EX1":
+                if code in {"EX1", "SX"}:
                     table_direction = NORTHBOUND if direction == SOUTHBOUND else SOUTHBOUND
+                if code == "SX" and direction == NORTHBOUND:
+                    continue
                 schedule.append(f"<h5>{SCHEDULE_HEADINGS[table_direction]}</h5><table><tbody>")
                 for day_group, days in DAY_GROUPS.items():
                     window = next((w for w in service["schedule"] if days[0] in w[0]), None)
@@ -109,7 +115,7 @@ class ScraperTest(unittest.TestCase):
 
     def test_sxn_uses_separate_turns_in_the_seed_and_after_refresh(self):
         seed = load_seed_data()
-        refreshed = scrape_catalog(seed, sample_pages(include_sxn=True).__getitem__)
+        refreshed = scrape_catalog(seed, sample_pages(include_special_services=True).__getitem__)
         for label, data in (("seed", seed), ("refresh", refreshed)):
             catalog = load_catalog(data)
             for clock, winner, sxn_operates in (
@@ -132,3 +138,23 @@ class ScraperTest(unittest.TestCase):
                     if clock == (17, 0):
                         leg = direct_legs[0]
                         self.assertEqual((leg.service_start, leg.service_end, leg.stop_count), ("16:30", "20:30", 4))
+
+    def test_keeps_afternoon_super_express_when_the_table_only_lists_mornings(self):
+        data = scrape_catalog(load_seed_data(), sample_pages(include_special_services=True).__getitem__)
+        catalog = load_catalog(data)
+        plan = plan_trip(catalog, "Aramburu", "terminal-naranjal", datetime(2026, 12, 18, 18))
+        leg = plan.options[0].legs[0]
+        self.assertEqual((leg.service_code, leg.service_start, leg.service_end, leg.stop_count), ("SX", "17:00", "21:00", 2))
+
+    def test_preserves_two_turns_for_the_same_weekdays(self):
+        pages = sample_pages()
+        row = "<tr><td>lunes a viernes</td><td>05:45</td><td>10:00</td><td>Operando</td></tr>"
+        evening = row.replace("05:45", "16:30").replace("10:00", "20:30")
+        pages[SCHEDULE_URL] = pages[SCHEDULE_URL].replace(row, row + evening)
+        data = scrape_catalog(load_seed_data(), pages.__getitem__)
+        express = next(service for service in data["services"] if service["code"] == "EX12")
+        self.assertEqual([window[1:] for window in express["schedule"]], [["05:45", "10:00"], ["16:30", "20:30"]])
+
+        pages[SCHEDULE_URL] = pages[SCHEDULE_URL].replace(evening, evening.replace("16:30", "09:00"))
+        with self.assertRaisesRegex(ValueError, "overlapping"):
+            scrape_catalog(load_seed_data(), pages.__getitem__)

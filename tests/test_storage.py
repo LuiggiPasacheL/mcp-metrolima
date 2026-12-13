@@ -82,6 +82,31 @@ class StorageTest(unittest.TestCase):
         self.assertEqual(version.status, "current")
         duplicate_fetch.assert_not_called()
 
+    def test_manual_refresh_updates_during_the_same_week_and_archives_the_previous_catalog(self):
+        first = get_catalog(self.path, self.monday, fetch_catalog=lambda data: data)
+        tuesday = self.monday + timedelta(days=1)
+        unexpected_fetch = Mock()
+
+        def download(data):
+            concurrent = get_catalog(self.path, tuesday, force_refresh=True, fetch_catalog=unexpected_fetch)
+            self.assertEqual((concurrent.id, concurrent.refresh_status), (first.id, "deferred"))
+            return data
+
+        second = get_catalog(self.path, tuesday, force_refresh=True, fetch_catalog=download)
+        self.assertEqual((second.id, second.refresh_status), (first.id + 1, "updated"))
+        archived = get_catalog(self.path, tuesday, use_archived_data=True)
+        self.assertEqual(archived.id, first.id)
+        after = get_catalog(self.path, tuesday, fetch_catalog=unexpected_fetch)
+        self.assertEqual(after.id, second.id)
+        unexpected_fetch.assert_not_called()
+
+        failed_fetch = Mock(side_effect=OSError("no network"))
+        with self.assertLogs("metrolima_mcp.storage", level="WARNING"):
+            failed = get_catalog(self.path, tuesday, force_refresh=True, fetch_catalog=failed_fetch)
+        self.assertEqual((failed.id, failed.status, failed.refresh_status), (second.id, "current", "failed"))
+        deferred = get_catalog(self.path, tuesday, force_refresh=True, fetch_catalog=unexpected_fetch)
+        self.assertEqual((deferred.id, deferred.refresh_status), (second.id, "deferred"))
+
     def test_corrects_previous_sxn_schedule_in_active_cache_without_network(self):
         old_data = load_seed_data()
         sxn = next(

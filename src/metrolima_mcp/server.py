@@ -1,12 +1,12 @@
 import os
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 
-from .catalog import LIMA, normalize
+from .catalog import LIMA, CatalogStatus, normalize
 from .planner import TripPlan, plan_trip as build_trip_plan
 from .storage import CatalogVersion, get_catalog, get_database_path
 
@@ -22,6 +22,8 @@ mcp = MCPServer(
         "particular station needs confirmation. Mention when the catalog status is stale or archived."
         " For each leg, give the boarding station, service, direction, terminus and alighting station."
         " If requested, present excluded_by_schedule separately and identify the legs with no active operating window."
+        " Use refresh_catalog when the user explicitly asks to refresh the data. "
+        " Report whether the download succeeded before using the returned catalog version."
     ),
 )
 
@@ -60,6 +62,31 @@ def search_stations(query: str = "", use_archived_data: bool = False) -> list[st
     return _catalog_version(datetime.now(LIMA), use_archived_data).catalog.search_stations(query)
 
 
+@dataclass(frozen=True)
+class RefreshResult:
+    status: str
+    message: str
+    catalog_version: int
+    catalog_captured_at: str | None
+    catalog_status: CatalogStatus
+
+
+@mcp.tool()
+def refresh_catalog() -> RefreshResult:
+    """Download and validate the transit catalog now. Use when the user asks to refresh the data."""
+    online = os.environ.get("METROLIMA_OFFLINE") != "1"
+    version = get_catalog(get_database_path(), datetime.now(LIMA), refresh=online, force_refresh=online)
+    assert version is not None
+    status = (version.refresh_status or "deferred") if online else "offline"
+    messages = {
+        "updated": "Se descargó y guardó una nueva versión del catálogo.",
+        "failed": "Falló la actualización. Se conserva el último catálogo disponible.",
+        "deferred": "Ya hubo un intento reciente de actualización. Se conserva el catálogo disponible.",
+        "offline": "El servidor está en modo sin conexión. Se conserva el catálogo local.",
+    }
+    return RefreshResult(status, messages[status], version.id, version.captured_at, version.status)
+
+
 @mcp.tool()
 def plan_trip(
     origin: str, destination: str, date: str | None = None, time: str | None = None,
@@ -69,8 +96,8 @@ def plan_trip(
     """Recommend up to three itineraries based on published service windows.
 
     Args:
-        origin: Boarding station, for example Estación Central.
-        destination: Destination station, for example Benavides.
+        origin: Boarding station name, recognized alias, or catalog ID, for example Naranjal.
+        destination: Destination station name, recognized alias, or catalog ID, for example Estación Central.
         date: YYYY-MM-DD, hoy, mañana, or a Spanish weekday including today. Defaults to today in Lima.
         time: Local time in Lima in 24-hour HH:MM format. Defaults to the current time in Lima.
         use_archived_data: Use the latest archived catalog without requesting web pages.

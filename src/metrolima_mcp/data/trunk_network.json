@@ -274,6 +274,14 @@
       "sources": ["https://metrolima.info/metropolitano/super-expreso/", "https://metrolima.info/metropolitano/horario/", "https://www.gob.pe/institucion/atu/noticias/945845-fusion-de-superexpreso-se-incrementaron-los-viajes-de-17-a-29-en-hora-punta-y-se-redujo-el-tiempo-en-estaciones-por-las-mananas"]
     },
     {
+      "code": "SX",
+      "name": "Súper Expreso",
+      "direction": "Sur → Norte",
+      "stops": ["aramburu", "canaval-y-moreyra", "terminal-naranjal"],
+      "schedule": [[[0, 1, 2, 3, 4], "17:00", "21:00"]],
+      "sources": ["https://www.gob.pe/institucion/atu/noticias/899450-atu-el-metropolitano-ofrece-14-servicios-expresos-para-trasladar-mas-rapidos-a-sus-usuarios", "https://www.gob.pe/institucion/atu/noticias/634419-atu-el-metropolitano-amplia-el-horario-de-tres-de-sus-servicios-expresos-hasta-las-9-de-la-noche", "https://metrolima.info/metropolitano/super-expreso/"]
+    },
+    {
       "code": "SXN",
       "name": "Súper Expreso Norte",
       "direction": "Norte → Sur",

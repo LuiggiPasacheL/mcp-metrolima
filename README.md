@@ -39,12 +39,14 @@ Try asking «Estoy en Chimpu Ocllo y quiero ir a Matellini el lunes a las 7:30. 
 
 Each leg includes the boarding station, service, direction, terminus, and alighting station. Set `include_schedule_exclusions` to `true` on `plan_trip` to include `excluded_by_schedule` separately from recommendations. A leg with `service_start` and `service_end` set to `null` has no active operating window at the requested time.
 
+Use a station's published name, an alias, or its catalog ID for `origin` and `destination`. For example, `Naranjal`, `Terminal Naranjal`, and `terminal-naranjal` resolve to the same station. `Estación Central` and `central` also resolve to the same station. The lookup ignores accents, case, and extra whitespace. Use `search_stations` for partial names, then pass an exact match to `plan_trip`.
+
 ## Run with Docker
 
 To build the AI edition locally, run this command from this branch:
 
 ```bash
-docker build -t docker.io/luiggip/metrolima-mcp:ia-0.1.2 .
+docker build -t docker.io/luiggip/metrolima-mcp:ia-0.1.3 .
 ```
 
 Configure your MCP client to start the image over standard input and output. The named volume preserves the SQLite history across runs. The example uses the bundled data for offline testing. Remove the `-e` and `METROLIMA_OFFLINE=1` arguments to enable weekly refreshes.
@@ -54,7 +56,7 @@ Configure your MCP client to start the image over standard input and output. The
   "mcpServers": {
     "metrolima": {
       "command": "docker",
-      "args": ["run", "--rm", "-i", "-e", "METROLIMA_OFFLINE=1", "-v", "metrolima-ia:/data", "docker.io/luiggip/metrolima-mcp:ia-0.1.2"]
+      "args": ["run", "--rm", "-i", "-e", "METROLIMA_OFFLINE=1", "-v", "metrolima-ia:/data", "docker.io/luiggip/metrolima-mcp:ia-0.1.3"]
     }
   }
 }
@@ -89,7 +91,7 @@ flowchart LR
 | [`catalog.py`](src/metrolima_mcp/catalog.py) | Loads the catalog and resolves station names and aliases, including spelling without accents. |
 | [`planner.py`](src/metrolima_mcp/planner.py) | Finds directed paths through the operating services and ranks the itineraries. |
 
-The bundled snapshot from December 13, 2026 covers the 19 services in the trunk directory, with 44 stations and 32 service directions. Each direction has an ordered list of stops and weekly operating windows. Days are numbered from `0` (Monday) through `6` (Sunday). A window includes its start time and ends just before its closing time. For overnight services, days refer to when the window starts. [Seed catalog](src/metrolima_mcp/data/trunk_network.json) · [MetroLima.info route directory](https://metrolima.info/metropolitano/rutas/)
+The bundled snapshot covers the 19 services in the trunk directory, with 44 stations and 33 service directions. Each direction has an ordered list of stops and weekly operating windows. Days are numbered from `0` (Monday) through `6` (Sunday). A window includes its start time and ends just before its closing time. Multiple non-overlapping windows can apply to the same day. For overnight services, days refer to when the window starts. [Seed catalog](src/metrolima_mcp/data/trunk_network.json) · [MetroLima.info route directory](https://metrolima.info/metropolitano/rutas/)
 
 The planner returns up to three distinct service combinations, ordered by fewest transfers and then fewest stops. It searches the station graph backwards from the destination to find the minimum number of rides and considers paths with that many rides. For a direct trip it also considers one-transfer alternatives that save stops. Paths follow the published direction and visit each station at most once. The stop count includes the alighting station and excludes the boarding station. Optional schedule exclusions use the same search depth rule on the full network.
 
@@ -103,7 +105,9 @@ The scraper discovers trunk services from the route directory and reads their in
 
 For Súper Expreso Norte from Naranjal to Central, the catalog uses separate weekday windows of 05:00–10:00 and 16:30–20:30. On upgrade, the server corrects the known morning-only entry in the active SQLite catalog. [ATU route and afternoon service](https://www.gob.pe/institucion/atu/noticias/1080993-desde-este-28-de-diciembre-el-superexpreso-norte-tendra-nuevas-paradas-en-estaciones-del-centro-de-lima)
 
-Every successful refresh stores a complete version in SQLite. Failed downloads and incomplete data leave the previous catalog in use. A later query can retry after one hour. Set `use_archived_data` to `true` on either tool to read the immediately preceding version directly from SQLite. `plan_trip` returns `catalog_version`, `catalog_captured_at`, and `catalog_status` (`current`, `stale`, or `archived`). The bundled seed has no download timestamp.
+Every successful refresh stores a complete version in SQLite. Failed downloads and incomplete data leave the previous catalog in use. A later query can retry after one hour. Set `use_archived_data` to `true` on `plan_trip` or `search_stations` to read the immediately preceding version. `plan_trip` returns `catalog_version`, `catalog_captured_at`, and `catalog_status` (`current`, `stale`, or `archived`). The bundled seed has no download timestamp.
+
+Ask your agent to refresh the Metropolitano catalog, or call `refresh_catalog` with `{}`. It uses the weekly download and validation flow even if the current catalog was downloaded this week. A successful refresh saves a new version and preserves the previous one. The result includes the version, capture time, and whether the refresh was updated, failed, deferred, or offline. The tool respects `METROLIMA_OFFLINE` and the retry delay after a failed download.
 
 New databases default to `$XDG_DATA_HOME/metrolima-mcp/catalog.sqlite3` or `~/.local/share/metrolima-mcp/catalog.sqlite3`. Set `METROLIMA_DB` in the MCP server environment to choose a specific file. Existing installations with `catalogo.sqlite3` keep using that path. On first access, the server copies the legacy records into the English schema inside a transaction, preserving history IDs, timestamps, and refresh state. To update the installed copy, rerun `python -m pip install .` from this branch and restart the MCP client.
 

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "metrolima-mcp"
-version = "0.1.2"
+version = "0.1.3"
 description = "Metropolitano de Lima trip planner for MCP clients"
 readme = "README.md"
 requires-python = ">=3.11"

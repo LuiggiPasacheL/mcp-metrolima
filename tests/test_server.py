@@ -22,11 +22,14 @@ class StdioServerTest(unittest.IsolatedAsyncioTestCase):
         ) as client:
             await client.initialize()
             tools = await client.list_tools()
-            self.assertEqual({tool.name for tool in tools.tools}, {"plan_trip", "search_stations"})
+            self.assertEqual({tool.name for tool in tools.tools}, {"plan_trip", "search_stations", "refresh_catalog"})
+            refresh = await client.call_tool("refresh_catalog", {})
+            self.assertFalse(refresh.is_error)
+            self.assertEqual(refresh.structured_content["status"], "offline")
             stations = await client.call_tool("search_stations", {"query": "naranjal"})
             self.assertEqual(stations.structured_content["result"], ["Terminal Naranjal"])
 
-            trip = {"origin": "Chimpu Ocllo", "destination": "Matellini", "date": "2026-12-14", "time": "07:30"}
+            trip = {"origin": "chimpu-ocllo", "destination": "Matellini", "date": "2026-12-14", "time": "07:30"}
             response = await client.call_tool("plan_trip", trip)
             self.assertFalse(response.is_error)
             plan = response.structured_content

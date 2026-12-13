@@ -173,16 +173,19 @@ class ScheduleTableParser(HTMLParser):
 
 def _parse_windows(rows: list[list[str]]) -> list:
     seen_days: set[int] = set()
+    closed_days: set[int] = set()
+    operating_days: set[int] = set()
     windows = []
     for row in rows:
         if len(row) != 4 or row[0] not in DAY_GROUPS:
             raise ValueError("Unrecognized schedule row.")
         day_group, start, end, status = row
         days = DAY_GROUPS[day_group]
-        if seen_days.intersection(days):
-            raise ValueError("The schedule contains duplicate days.")
         seen_days.update(days)
         if status == "no opera" and (start, end) == ("--:--", "--:--"):
+            if (closed_days | operating_days).intersection(days):
+                raise ValueError("The schedule contains conflicting closed days.")
+            closed_days.update(days)
             continue
         if (
             status != "operando"
@@ -190,15 +193,34 @@ def _parse_windows(rows: list[list[str]]) -> list:
             or time.fromisoformat(start) == time.fromisoformat(end)
         ):
             raise ValueError("Invalid operating window.")
+        if closed_days.intersection(days):
+            raise ValueError("The schedule contains conflicting closed days.")
+        operating_days.update(days)
         windows.append([days, start, end])
 
     if seen_days != set(range(7)):
         raise ValueError("The schedule does not cover the full week.")
+    intervals: list[list[tuple[str, str]]] = [[] for _ in range(7)]
+    for days, start, end in windows:
+        for day in days:
+            if end < start:
+                intervals[day].append((start, "24:00"))
+                if end != "00:00":
+                    intervals[(day + 1) % 7].append(("00:00", end))
+            else:
+                intervals[day].append((start, end))
+    for day_intervals in intervals:
+        day_intervals.sort()
+        if any(first[1] > second[0] for first, second in zip(day_intervals, day_intervals[1:])):
+            raise ValueError("The schedule contains overlapping operating windows.")
     return sorted(windows)
 
 
 def _windows_by_day(windows: list) -> dict:
-    return {day: (start, end) for days, start, end in windows for day in days}
+    return {
+        day: sorted((start, end) for days, start, end in windows if day in days)
+        for day in range(7)
+    }
 
 
 def _reconcile_ex1(stop_sequences: dict, windows: dict, reference: dict) -> None:
@@ -256,6 +278,10 @@ def scrape_catalog(previous_data: dict, fetch: Callable[[str], str] = fetch_text
         service for service in seed["services"]
         if service["code"] == "SXN" and service["direction"] == DIRECTION_LABELS[SOUTHBOUND]
     )
+    sx_reference = {
+        direction: service for direction, label in DIRECTION_LABELS.items()
+        for service in seed["services"] if (service["code"], service["direction"]) == ("SX", label)
+    }
     services = []
     used_stations = set()
     for key, (_, code, name) in routes.items():
@@ -285,11 +311,10 @@ def scrape_catalog(previous_data: dict, fetch: Callable[[str], str] = fetch_text
                 else:
                     windows[direction] = [[[0, 1, 2, 3, 4], "05:30", "10:00"], *windows[direction]]
             elif code == "SX":
-                # The morning service goes from Naranjal toward 28 de Julio per the ATU.
-                rows = schedule_parser.tables.get((key, SCHEDULE_HEADINGS[NORTHBOUND]))
-                if direction == NORTHBOUND:
-                    continue
-                windows[direction] = _parse_windows(rows) if rows else []
+                # The timetable can label the morning service northbound.
+                morning = sx_reference[SOUTHBOUND]["schedule"]
+                if rows is None or (direction == NORTHBOUND and _windows_by_day(windows[direction]) == _windows_by_day(morning)):
+                    windows[direction] = sx_reference[direction]["schedule"]
             elif code == "EX3" and not windows[direction]:
                 continue
             if bool(stops) != bool(windows[direction]):
@@ -314,6 +339,11 @@ def scrape_catalog(previous_data: dict, fetch: Callable[[str], str] = fetch_text
             raise ValueError(f"Could not extract any stop lists for {code}.")
         if code == "EX1":
             _reconcile_ex1(stop_sequences, windows, ex1_reference)
+        if code == "SX":
+            northbound = sx_reference[NORTHBOUND]["stops"]
+            if stop_sequences[NORTHBOUND][-len(northbound):] != northbound:
+                raise ValueError("The northbound SX stop list changed. Verify it with the ATU.")
+            stop_sequences[NORTHBOUND] = northbound
         if code == "SXN":
             stops = sxn_southbound["stops"]
             if stop_sequences[SOUTHBOUND] not in ([stops[0], stops[-1]], stops):
@@ -334,7 +364,10 @@ def scrape_catalog(previous_data: dict, fetch: Callable[[str], str] = fetch_text
                 else:
                     sources.append(SXN_NORTH_SOURCE)
             elif code == "SX":
-                sources.append(SX_SOURCE)
+                if direction == NORTHBOUND:
+                    sources = sx_reference[NORTHBOUND]["sources"]
+                else:
+                    sources.append(SX_SOURCE)
             if code == "EX1":
                 sources.extend(url for url in ex1_reference[direction]["sources"] if url not in sources)
             services.append({

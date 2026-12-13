@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from http.client import HTTPException
 from pathlib import Path
+from typing import Literal
 
 from .catalog import LIMA, Catalog, CatalogStatus, load_catalog, load_seed_data
 from .scraper import scrape_catalog
@@ -17,15 +18,16 @@ from .scraper import scrape_catalog
 RETRY_DELAY = timedelta(hours=1)
 log = logging.getLogger(__name__)
 
-SCHEMA = (
-    """
+VERSION_TABLE = """
     CREATE TABLE IF NOT EXISTS catalog_versions (
         id INTEGER PRIMARY KEY,
-        week_start TEXT UNIQUE,
+        week_start TEXT,
         captured_at TEXT,
         payload TEXT NOT NULL
     )
-    """,
+"""
+SCHEMA = (
+    VERSION_TABLE,
     """
     CREATE TABLE IF NOT EXISTS catalog_refresh (
         id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -41,6 +43,7 @@ class CatalogVersion:
     captured_at: str | None
     status: CatalogStatus
     catalog: Catalog
+    refresh_status: Literal["updated", "failed", "deferred"] | None = None
 
 
 def get_database_path() -> Path:
@@ -130,19 +133,29 @@ def _correct_cached_sxn(db: sqlite3.Connection, seed: dict) -> None:
 
 
 def _initialize_database(db: sqlite3.Connection) -> None:
-    if db.execute("PRAGMA user_version").fetchone()[0] >= 2:
+    if db.execute("PRAGMA user_version").fetchone()[0] >= 3:
         return
 
     with db:
         db.execute("BEGIN IMMEDIATE")
         version = db.execute("PRAGMA user_version").fetchone()[0]
-        if version >= 2:
+        if version >= 3:
             return
-        seed = load_seed_data()
-        if version < 1:
-            _initialize_schema(db, seed)
-        _correct_cached_sxn(db, seed)
-        db.execute("PRAGMA user_version = 2")
+        if version < 2:
+            seed = load_seed_data()
+            if version < 1:
+                _initialize_schema(db, seed)
+            _correct_cached_sxn(db, seed)
+        if version in (1, 2):
+            db.execute("ALTER TABLE catalog_versions RENAME TO catalog_versions_legacy")
+            db.execute(VERSION_TABLE)
+            db.execute("INSERT INTO catalog_versions SELECT * FROM catalog_versions_legacy")
+            db.execute("DROP TABLE catalog_versions_legacy")
+            db.execute(
+                "DELETE FROM catalog_refresh WHERE last_attempt_at = "
+                "(SELECT captured_at FROM catalog_versions ORDER BY id DESC LIMIT 1)"
+            )
+        db.execute("PRAGMA user_version = 3")
 
 
 def _read_version(db: sqlite3.Connection, archived: bool = False):
@@ -152,12 +165,12 @@ def _read_version(db: sqlite3.Connection, archived: bool = False):
     ).fetchone()
 
 
-def _claim_refresh(db: sqlite3.Connection, now: datetime, week_start: str) -> bool:
+def _claim_refresh(db: sqlite3.Connection, now: datetime, week_start: str, force: bool) -> bool:
     # Hold the write lock only while recording the attempt. Fetch web pages afterward.
     with db:
         db.execute("BEGIN IMMEDIATE")
         _, stored_week, _, _ = _read_version(db)
-        if stored_week and stored_week >= week_start:
+        if not force and stored_week and stored_week >= week_start:
             return False
         row = db.execute("SELECT last_attempt_at FROM catalog_refresh WHERE id = 1").fetchone()
         if row is not None:
@@ -179,6 +192,7 @@ def get_catalog(
     fetch_catalog: Callable[[dict], dict] = scrape_catalog,
     *,
     refresh: bool = True,
+    force_refresh: bool = False,
 ) -> CatalogVersion | None:
     now = now.astimezone(LIMA)
     week_start = (now.date() - timedelta(days=now.weekday())).isoformat()
@@ -194,21 +208,29 @@ def get_catalog(
             version_id, _, captured_at, payload = archived
             return CatalogVersion(version_id, captured_at, "archived", load_catalog(json.loads(payload)))
 
-        if refresh and _claim_refresh(db, now, week_start):
+        refresh_status = "deferred" if force_refresh else None
+        if refresh and _claim_refresh(db, now, week_start, force_refresh):
             _, _, _, previous_payload = _read_version(db)
             try:
                 data = fetch_catalog(json.loads(previous_payload))
                 load_catalog(data)
             except (OSError, HTTPException, ValueError, KeyError, TypeError) as error:
                 log.warning("Keeping the existing catalog after a failed refresh: %s", error)
+                refresh_status = "failed"
             else:
                 with db:
-                    db.execute(
-                        "INSERT INTO catalog_versions (week_start, captured_at, payload) "
-                        "SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM catalog_versions WHERE week_start >= ?)",
-                        (week_start, now.isoformat(), json.dumps(data, ensure_ascii=False), week_start),
+                    # An expired attempt must never overwrite a more recent refresh.
+                    attempt = now.isoformat()
+                    saved = db.execute(
+                        "DELETE FROM catalog_refresh WHERE id = 1 AND last_attempt_at = ?", (attempt,),
                     )
+                    if saved.rowcount:
+                        db.execute(
+                            "INSERT INTO catalog_versions (week_start, captured_at, payload) VALUES (?, ?, ?)",
+                            (week_start, attempt, json.dumps(data, ensure_ascii=False)),
+                        )
+                        refresh_status = "updated"
 
         version_id, week, captured_at, payload = _read_version(db)
         status = "current" if week and week >= week_start else "stale"
-        return CatalogVersion(version_id, captured_at, status, load_catalog(json.loads(payload)))
+        return CatalogVersion(version_id, captured_at, status, load_catalog(json.loads(payload)), refresh_status)
