@@ -47,6 +47,18 @@ class StorageTest(unittest.TestCase):
         self.assertEqual(previous.id, seed.id)
         self.assertIsNone(previous.captured_at)
 
+    def test_offline_queries_leave_refresh_available_and_use_latest_saved_version(self):
+        fetch = Mock(side_effect=lambda data: data)
+        seed = get_catalog(self.path, self.monday, fetch_catalog=fetch, refresh=False)
+        self.assertEqual(seed.catalog.resolve_station("Naranjal"), "terminal-naranjal")
+        self.assertEqual(seed.status, "stale")
+        fetch.assert_not_called()
+        current = get_catalog(self.path, self.monday, fetch_catalog=fetch)
+        offline = get_catalog(self.path, self.monday + timedelta(days=7), fetch_catalog=fetch, refresh=False)
+        archived = get_catalog(self.path, self.monday, True, fetch_catalog=fetch, refresh=False)
+        self.assertEqual((offline.id, offline.status, archived.id), (current.id, "stale", seed.id))
+        fetch.assert_called_once()
+
     def test_invalid_data_keeps_the_current_version_and_history(self):
         current = get_catalog(self.path, self.monday, fetch_catalog=lambda data: data)
         next_week = self.monday + timedelta(days=7)

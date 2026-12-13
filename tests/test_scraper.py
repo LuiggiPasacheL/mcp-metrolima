@@ -80,6 +80,19 @@ class ScraperTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "incomplete"):
             scrape_catalog(load_seed_data(), pages.__getitem__)
 
+    def test_rejects_a_directory_missing_a_scheduled_service(self):
+        pages = sample_pages()
+        pages[DIRECTORY_URL] = pages[DIRECTORY_URL].replace("/expreso-12/", "/")
+        with self.assertRaisesRegex(ValueError, "different trunk services"):
+            scrape_catalog(load_seed_data(), pages.__getitem__)
+
+    def test_accepts_published_windows_that_end_the_next_day(self):
+        pages = sample_pages()
+        pages[SCHEDULE_URL] = pages[SCHEDULE_URL].replace("<td>05:45</td><td>10:00</td>", "<td>23:00</td><td>02:00</td>")
+        data = scrape_catalog(load_seed_data(), pages.__getitem__)
+        express = next(service for service in data["services"] if service["code"] == "EX12")
+        self.assertEqual(express["schedule"], [[[0, 1, 2, 3, 4], "23:00", "02:00"]])
+
     def test_skips_route_pages_when_robots_restricts_access(self):
         fetch = Mock(return_value="User-agent: *\nDisallow: /metropolitano/")
         with self.assertRaisesRegex(ValueError, "robots.txt restricts"):

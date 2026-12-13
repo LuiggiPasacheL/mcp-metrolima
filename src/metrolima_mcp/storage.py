@@ -141,6 +141,8 @@ def get_catalog(
     now: datetime,
     use_archived_data: bool = False,
     fetch_catalog: Callable[[dict], dict] = scrape_catalog,
+    *,
+    refresh: bool = True,
 ) -> CatalogVersion | None:
     now = now.astimezone(LIMA)
     week_start = (now.date() - timedelta(days=now.weekday())).isoformat()
@@ -156,7 +158,7 @@ def get_catalog(
             version_id, _, captured_at, payload = archived
             return CatalogVersion(version_id, captured_at, "archived", load_catalog(json.loads(payload)))
 
-        if _claim_refresh(db, now, week_start):
+        if refresh and _claim_refresh(db, now, week_start):
             _, _, _, previous_payload = _read_version(db)
             try:
                 data = fetch_catalog(json.loads(previous_payload))

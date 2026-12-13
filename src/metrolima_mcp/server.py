@@ -1,3 +1,4 @@
+import os
 from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 
@@ -43,7 +44,10 @@ def _parse_local_date(value: str, today: date) -> date:
 
 
 def _catalog_version(now: datetime, use_archived_data: bool) -> CatalogVersion:
-    version = get_catalog(get_database_path(), now, use_archived_data)
+    version = get_catalog(
+        get_database_path(), now, use_archived_data,
+        refresh=os.environ.get("METROLIMA_OFFLINE") != "1",
+    )
     if version is None:
         raise ToolError("Todavía no hay una versión anterior archivada del catálogo.")
     return version

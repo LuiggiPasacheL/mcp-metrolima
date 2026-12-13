@@ -125,6 +125,7 @@ class ScheduleTableParser(HTMLParser):
     def __init__(self, route_keys: set[str]) -> None:
         super().__init__()
         self.route_keys = route_keys
+        self.listed_routes: set[str] = set()
         self.tables: dict[tuple[str, str], list[list[str]]] = {}
         self.route: str | None = None
         self.direction: str | None = None
@@ -135,6 +136,11 @@ class ScheduleTableParser(HTMLParser):
     def handle_starttag(self, tag, attrs):
         if tag == "h4":
             self.route = dict(attrs).get("id")
+            if self.route and (
+                re.fullmatch(r"regular-[a-z]|expreso-[0-9]+", self.route)
+                or self.route in {key for key, _, _ in SPECIAL_ROUTES.values()}
+            ):
+                self.listed_routes.add(self.route)
             self.direction = None
         elif tag == "h5" and self.route in self.route_keys:
             self.text = []
@@ -182,7 +188,7 @@ def _parse_windows(rows: list[list[str]]) -> list:
         if (
             status != "operando"
             or not re.fullmatch(r"[0-9]{2}:[0-9]{2} [0-9]{2}:[0-9]{2}", f"{start} {end}")
-            or time.fromisoformat(start) >= time.fromisoformat(end)
+            or time.fromisoformat(start) == time.fromisoformat(end)
         ):
             raise ValueError("Invalid operating window.")
         windows.append([days, start, end])
@@ -236,6 +242,8 @@ def scrape_catalog(previous_data: dict, fetch: Callable[[str], str] = fetch_text
     schedule_parser = ScheduleTableParser(set(routes))
     schedule_parser.feed(fetch(SCHEDULE_URL))
     schedule_parser.close()
+    if (set(routes) - {"lechucero"}) != (schedule_parser.listed_routes - {"lechucero"}):
+        raise ValueError("The route directory and the schedule list different trunk services.")
     catalog = load_catalog(previous_data)
     station_records = {row["id"]: row for row in previous_data["stations"]}
     seed = load_seed_data()
@@ -320,8 +328,18 @@ def scrape_catalog(previous_data: dict, fetch: Callable[[str], str] = fetch_text
             })
             used_stations.update(stops)
 
+    # Older databases may predate a station alias included with the server.
+    seed_aliases = {row["id"]: row["aliases"] for row in seed["stations"] if row.get("aliases")}
+    stations = []
+    for station_id, row in station_records.items():
+        if station_id not in used_stations:
+            continue
+        if station_id in seed_aliases:
+            aliases = dict.fromkeys([*row.get("aliases", []), *seed_aliases[station_id]])
+            row = {**row, "aliases": list(aliases)}
+        stations.append(row)
     data = {
-        "stations": [row for station_id, row in station_records.items() if station_id in used_stations],
+        "stations": stations,
         "services": services,
     }
     load_catalog(data)

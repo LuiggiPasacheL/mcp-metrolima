@@ -1,7 +1,7 @@
 import unittest
 from datetime import datetime, time, timezone
 
-from metrolima_mcp.catalog import Catalog, Service, ServiceWindow, load_catalog
+from metrolima_mcp.catalog import Catalog, Service, ServiceWindow, load_catalog, load_seed_data
 from metrolima_mcp.planner import plan_trip
 
 
@@ -15,7 +15,9 @@ class PlannerTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.catalog = load_catalog()
+        data = load_seed_data()
+        data["services"] = [s for s in data["services"] if s["code"] in {"C", "EX1", "EX12"}]
+        cls.catalog = load_catalog(data)
 
     def test_sorts_direct_trips_by_stops_and_resolves_aliases(self):
         plan = plan_trip(self.catalog, " estación CENTRAL ", "MATELLINI", datetime(2026, 12, 14, 7, 30))
@@ -91,7 +93,28 @@ class PlannerTest(unittest.TestCase):
 
     def test_distinguishes_unknown_stations_from_the_same_station(self):
         departure = datetime(2026, 12, 14, 8)
-        unknown = plan_trip(self.catalog, "Naranjal", "Central", departure)
+        unknown = plan_trip(self.catalog, "Plaza Mayor", "Central", departure)
         same = plan_trip(self.catalog, "Central", "Estación Central", departure)
         self.assertEqual(unknown.status, "unknown_station")
         self.assertEqual(same.status, "same_station")
+
+    def test_finds_the_best_operating_chain_with_multiple_transfers(self):
+        stations = {name: name for name in "abcdef"}
+        weekday = (ServiceWindow((0,), time(6), time(10)),)
+        late = (ServiceWindow((0,), time(12), time(14)),)
+        catalog = Catalog(stations, stations, (
+            Service("R1", "Ruta 1", "Sur", ("a", "b"), weekday, ()),
+            Service("R2", "Ruta 2", "Sur", ("b", "c", "d"), weekday, ()),
+            Service("E2", "Expreso 2", "Sur", ("b", "d"), weekday, ()),
+            Service("R3", "Ruta 3", "Sur", ("d", "e"), weekday, ()),
+            Service("E1", "Expreso 1", "Sur", ("a", "e"), late, ()),
+            Service("R4", "Ruta 4", "Norte", ("d", "b"), weekday, ()),
+        ))
+        departure = datetime(2026, 12, 14, 8)
+        plan = plan_trip(catalog, "a", "e", departure, include_schedule_exclusions=True)
+        self.assertEqual(plan.options, plan_trip(catalog, "a", "e", departure).options)
+        self.assertEqual([(p.transfer_count, p.stop_count) for p in plan.options], [(2, 3), (2, 4)])
+        self.assertEqual([leg.service_code for leg in plan.options[0].legs], ["R1", "E2", "R3"])
+        self.assertEqual(plan.excluded_by_schedule[0].legs[0].service_code, "E1")
+        for origin, destination in (("e", "a"), ("a", "f")):
+            self.assertEqual(plan_trip(catalog, origin, destination, departure).status, "no_options")
