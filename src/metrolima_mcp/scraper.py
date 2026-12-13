@@ -20,7 +20,6 @@ SPECIAL_ROUTES = {
     "lechucero": ("lechucero", "L", "Lechucero"),
 }
 LECHUCERO_SOURCE = "https://www.gob.pe/institucion/atu/noticias/1270249-servicio-lechucero-del-metropolitano-supera-los-123-000-viajes-este-2025"
-SXN_SOUTH_SOURCE = "https://www.gob.pe/institucion/atu/noticias/1043002-metropolitano-desde-hoy-el-superexpreso-norte-y-la-ruta-alimentadora-torre-blanca-amplian-su-recorrido-hasta-la-estacion-22-de-agosto"
 SXN_NORTH_SOURCE = "https://www.gob.pe/institucion/atu/noticias/1080993-desde-este-28-de-diciembre-el-superexpreso-norte-tendra-nuevas-paradas-en-estaciones-del-centro-de-lima"
 SX_SOURCE = "https://www.gob.pe/institucion/atu/noticias/945845-fusion-de-superexpreso-se-incrementaron-los-viajes-de-17-a-29-en-hora-punta-y-se-redujo-el-tiempo-en-estaciones-por-las-mananas"
 STATION_ALIASES = {"2 de mayo": "dos-de-mayo", "dos de mayo": "dos-de-mayo"}
@@ -253,6 +252,10 @@ def scrape_catalog(previous_data: dict, fetch: Callable[[str], str] = fetch_text
         for service in seed["services"]
         if service["code"] == "EX1" and service["direction"] == direction
     }
+    sxn_southbound = next(
+        service for service in seed["services"]
+        if service["code"] == "SXN" and service["direction"] == DIRECTION_LABELS[SOUTHBOUND]
+    )
     services = []
     used_stations = set()
     for key, (_, code, name) in routes.items():
@@ -276,10 +279,11 @@ def scrape_catalog(previous_data: dict, fetch: Callable[[str], str] = fetch_text
             if code == "L":
                 windows[direction] = [[[4, 5], "23:30", "04:00"]]
             elif code == "SXN":
-                windows[direction] = (
-                    [[[0, 1, 2, 3, 4], "05:00", "10:00"]] if direction == SOUTHBOUND
-                    else [[[0, 1, 2, 3, 4], "05:30", "10:00"], *windows[direction]]
-                )
+                if direction == SOUTHBOUND:
+                    # The route page summarizes the hours and omits the ATU's intermediate stops.
+                    windows[direction] = sxn_southbound["schedule"]
+                else:
+                    windows[direction] = [[[0, 1, 2, 3, 4], "05:30", "10:00"], *windows[direction]]
             elif code == "SX":
                 # The morning service goes from Naranjal toward 28 de Julio per the ATU.
                 rows = schedule_parser.tables.get((key, SCHEDULE_HEADINGS[NORTHBOUND]))
@@ -310,6 +314,14 @@ def scrape_catalog(previous_data: dict, fetch: Callable[[str], str] = fetch_text
             raise ValueError(f"Could not extract any stop lists for {code}.")
         if code == "EX1":
             _reconcile_ex1(stop_sequences, windows, ex1_reference)
+        if code == "SXN":
+            stops = sxn_southbound["stops"]
+            if stop_sequences[SOUTHBOUND] not in ([stops[0], stops[-1]], stops):
+                raise ValueError("The southbound SXN stop list changed. Verify it with the ATU.")
+            for row in seed["stations"]:
+                if row["id"] in stops:
+                    station_records.setdefault(row["id"], row)
+            stop_sequences[SOUTHBOUND] = stops
         for direction, stops in stop_sequences.items():
             if not stops:
                 continue
@@ -317,7 +329,10 @@ def scrape_catalog(previous_data: dict, fetch: Callable[[str], str] = fetch_text
             if code == "L":
                 sources = [urls[key], LECHUCERO_SOURCE]
             elif code == "SXN":
-                sources.append(SXN_SOUTH_SOURCE if direction == SOUTHBOUND else SXN_NORTH_SOURCE)
+                if direction == SOUTHBOUND:
+                    sources = sxn_southbound["sources"]
+                else:
+                    sources.append(SXN_NORTH_SOURCE)
             elif code == "SX":
                 sources.append(SX_SOURCE)
             if code == "EX1":

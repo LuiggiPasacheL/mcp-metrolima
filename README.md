@@ -44,7 +44,7 @@ Each leg includes the boarding station, service, direction, terminus, and alight
 To build the AI edition locally, run this command from this branch:
 
 ```bash
-docker build -t docker.io/luiggip/metrolima-mcp:ia-0.1.1 .
+docker build -t docker.io/luiggip/metrolima-mcp:ia-0.1.2 .
 ```
 
 Configure your MCP client to start the image over standard input and output. The named volume preserves the SQLite history across runs. The example uses the bundled data for offline testing. Remove the `-e` and `METROLIMA_OFFLINE=1` arguments to enable weekly refreshes.
@@ -54,7 +54,7 @@ Configure your MCP client to start the image over standard input and output. The
   "mcpServers": {
     "metrolima": {
       "command": "docker",
-      "args": ["run", "--rm", "-i", "-e", "METROLIMA_OFFLINE=1", "-v", "metrolima-ia:/data", "docker.io/luiggip/metrolima-mcp:ia-0.1.1"]
+      "args": ["run", "--rm", "-i", "-e", "METROLIMA_OFFLINE=1", "-v", "metrolima-ia:/data", "docker.io/luiggip/metrolima-mcp:ia-0.1.2"]
     }
   }
 }
@@ -100,6 +100,8 @@ The planner evaluates published service windows at the requested departure time 
 With `METROLIMA_OFFLINE=1`, the server reads the latest local catalog and skips network requests. A new database starts with the bundled snapshot, reported as `stale` until a successful refresh. To enable online updates, remove `METROLIMA_OFFLINE` from the client configuration and restart the server. The first query then attempts a download. A successful download stays current until the following Monday at 00:00 in Lima. The first query that week triggers a refresh, even if it arrives later in the week. Refresh timing follows the current date in Lima. The tool arguments `date` and `time` apply to the requested trip.
 
 The scraper discovers trunk services from the route directory and reads their individual route pages and the schedule table. It checks that stop counts match the route maps, verifies that the schedule covers the week, and resolves station names. For EX1, it uses the ATU reference to reconcile the known direction labels and the 28 de Julio stop. A different published EX1 schedule requires review before the new catalog can be saved. [MetroLima.info schedules](https://metrolima.info/metropolitano/horario/) · [ATU reference](https://www.gob.pe/institucion/atu/noticias/1087204-atu-el-servicio-expreso-1-del-metropolitano-tambien-funcionara-los-domingos)
+
+For Súper Expreso Norte from Naranjal to Central, the catalog uses separate weekday windows of 05:00–10:00 and 16:30–20:30. On upgrade, the server corrects the known morning-only entry in the active SQLite catalog. [ATU route and afternoon service](https://www.gob.pe/institucion/atu/noticias/1080993-desde-este-28-de-diciembre-el-superexpreso-norte-tendra-nuevas-paradas-en-estaciones-del-centro-de-lima)
 
 Every successful refresh stores a complete version in SQLite. Failed downloads and incomplete data leave the previous catalog in use. A later query can retry after one hour. Set `use_archived_data` to `true` on either tool to read the immediately preceding version directly from SQLite. `plan_trip` returns `catalog_version`, `catalog_captured_at`, and `catalog_status` (`current`, `stale`, or `archived`). The bundled seed has no download timestamp.
 

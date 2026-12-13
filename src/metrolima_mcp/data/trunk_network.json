@@ -277,9 +277,9 @@
       "code": "SXN",
       "name": "Súper Expreso Norte",
       "direction": "Norte → Sur",
-      "stops": ["terminal-naranjal", "central"],
-      "schedule": [[[0, 1, 2, 3, 4], "05:00", "10:00"]],
-      "sources": ["https://metrolima.info/metropolitano/super-expreso-norte/", "https://metrolima.info/metropolitano/horario/", "https://www.gob.pe/institucion/atu/noticias/1043002-metropolitano-desde-hoy-el-superexpreso-norte-y-la-ruta-alimentadora-torre-blanca-amplian-su-recorrido-hasta-la-estacion-22-de-agosto"]
+      "stops": ["terminal-naranjal", "dos-de-mayo", "quilca", "espana", "central"],
+      "schedule": [[[0, 1, 2, 3, 4], "05:00", "10:00"], [[0, 1, 2, 3, 4], "16:30", "20:30"]],
+      "sources": ["https://www.gob.pe/institucion/atu/noticias/1080993-desde-este-28-de-diciembre-el-superexpreso-norte-tendra-nuevas-paradas-en-estaciones-del-centro-de-lima", "https://www.gob.pe/institucion/atu/noticias/1043002-metropolitano-desde-hoy-el-superexpreso-norte-y-la-ruta-alimentadora-torre-blanca-amplian-su-recorrido-hasta-la-estacion-22-de-agosto"]
     },
     {
       "code": "SXN",

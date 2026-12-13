@@ -74,39 +74,75 @@ def _migrate_legacy_payload(payload: str) -> str:
     return json.dumps(data, ensure_ascii=False)
 
 
+def _initialize_schema(db: sqlite3.Connection, seed: dict) -> None:
+    for statement in SCHEMA:
+        db.execute(statement)
+
+    legacy_tables = {
+        name for (name,) in db.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('versiones', 'actualizacion')"
+        )
+    }
+    if "versiones" in legacy_tables:
+        for version_id, week, captured_at, payload in db.execute(
+            "SELECT id, semana, capturado_en, contenido FROM versiones ORDER BY id"
+        ):
+            db.execute(
+                "INSERT INTO catalog_versions (id, week_start, captured_at, payload) VALUES (?, ?, ?, ?)",
+                (version_id, week, captured_at, _migrate_legacy_payload(payload)),
+            )
+    if "actualizacion" in legacy_tables:
+        db.execute("INSERT INTO catalog_refresh SELECT id, ultimo_intento FROM actualizacion")
+
+    db.execute(
+        "INSERT INTO catalog_versions (id, payload) "
+        "SELECT 1, ? WHERE NOT EXISTS (SELECT 1 FROM catalog_versions)",
+        (json.dumps(seed, ensure_ascii=False),),
+    )
+
+
+def _correct_cached_sxn(db: sqlite3.Connection, seed: dict) -> None:
+    version_id, _, _, payload = _read_version(db)
+    data = json.loads(payload)
+    corrected = next(
+        service for service in seed["services"]
+        if (service["code"], service["direction"]) == ("SXN", "Norte → Sur")
+    )
+    for service in data["services"]:
+        if (service["code"], service["direction"]) != ("SXN", "Norte → Sur"):
+            continue
+        if service["schedule"] != [[[0, 1, 2, 3, 4], "05:00", "10:00"]]:
+            return
+        if service["stops"] not in (["terminal-naranjal", "central"], corrected["stops"]):
+            return
+
+        service.update(stops=corrected["stops"], schedule=corrected["schedule"], sources=corrected["sources"])
+        station_ids = {row["id"] for row in data["stations"]}
+        data["stations"].extend(
+            row for row in seed["stations"] if row["id"] in corrected["stops"] and row["id"] not in station_ids
+        )
+        load_catalog(data)
+        db.execute(
+            "UPDATE catalog_versions SET payload = ? WHERE id = ?",
+            (json.dumps(data, ensure_ascii=False), version_id),
+        )
+        return
+
+
 def _initialize_database(db: sqlite3.Connection) -> None:
-    if db.execute("PRAGMA user_version").fetchone()[0] >= 1:
+    if db.execute("PRAGMA user_version").fetchone()[0] >= 2:
         return
 
     with db:
         db.execute("BEGIN IMMEDIATE")
-        if db.execute("PRAGMA user_version").fetchone()[0] >= 1:
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+        if version >= 2:
             return
-        for statement in SCHEMA:
-            db.execute(statement)
-
-        legacy_tables = {
-            name for (name,) in db.execute(
-                "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('versiones', 'actualizacion')"
-            )
-        }
-        if "versiones" in legacy_tables:
-            for version_id, week, captured_at, payload in db.execute(
-                "SELECT id, semana, capturado_en, contenido FROM versiones ORDER BY id"
-            ):
-                db.execute(
-                    "INSERT INTO catalog_versions (id, week_start, captured_at, payload) VALUES (?, ?, ?, ?)",
-                    (version_id, week, captured_at, _migrate_legacy_payload(payload)),
-                )
-        if "actualizacion" in legacy_tables:
-            db.execute("INSERT INTO catalog_refresh SELECT id, ultimo_intento FROM actualizacion")
-
-        db.execute(
-            "INSERT INTO catalog_versions (id, payload) "
-            "SELECT 1, ? WHERE NOT EXISTS (SELECT 1 FROM catalog_versions)",
-            (json.dumps(load_seed_data(), ensure_ascii=False),),
-        )
-        db.execute("PRAGMA user_version = 1")
+        seed = load_seed_data()
+        if version < 1:
+            _initialize_schema(db, seed)
+        _correct_cached_sxn(db, seed)
+        db.execute("PRAGMA user_version = 2")
 
 
 def _read_version(db: sqlite3.Connection, archived: bool = False):

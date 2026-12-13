@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
 from metrolima_mcp.catalog import LIMA, load_seed_data
+from metrolima_mcp.planner import plan_trip
 from metrolima_mcp.storage import get_catalog, get_database_path
 
 
@@ -80,6 +81,34 @@ class StorageTest(unittest.TestCase):
         version = get_catalog(self.path, self.monday, fetch_catalog=refresh)
         self.assertEqual(version.status, "current")
         duplicate_fetch.assert_not_called()
+
+    def test_corrects_previous_sxn_schedule_in_active_cache_without_network(self):
+        old_data = load_seed_data()
+        sxn = next(
+            service for service in old_data["services"]
+            if (service["code"], service["direction"]) == ("SXN", "Norte → Sur")
+        )
+        sxn.update(stops=["terminal-naranjal", "central"], schedule=[[[0, 1, 2, 3, 4], "05:00", "10:00"]])
+        get_catalog(self.path, self.monday, fetch_catalog=lambda _: old_data)
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("UPDATE catalog_versions SET payload = ?", (json.dumps(old_data),))
+            db.execute("PRAGMA user_version = 1")
+
+        fetch = Mock()
+        version = get_catalog(self.path, self.monday, fetch_catalog=fetch)
+        archived = get_catalog(self.path, self.monday, use_archived_data=True)
+        offline = get_catalog(self.path, self.monday, refresh=False)
+        friday = self.monday + timedelta(days=4, hours=17)
+        for catalog in (version.catalog, offline.catalog):
+            plan = plan_trip(catalog, "Naranjal", "Central", friday)
+            self.assertEqual(plan.options[0].legs[0].service_code, "SXN")
+        self.assertEqual((version.id, version.captured_at), (2, self.monday.isoformat()))
+        self.assertTrue(all(
+            leg.service_code != "SXN"
+            for trip in plan_trip(archived.catalog, "Naranjal", "Central", friday).options
+            for leg in trip.legs
+        ))
+        fetch.assert_not_called()
 
     def test_migrates_legacy_versions_with_existing_ids_timestamps_and_retry_state(self):
         legacy_path = self.path.parent / "metrolima-mcp" / "catalogo.sqlite3"
