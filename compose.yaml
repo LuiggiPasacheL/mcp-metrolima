@@ -1,7 +1,7 @@
 # Desde este directorio: docker compose up -d
 services:
   mcp-metrolima:
-    image: docker.io/luiggip/metrolima-mcp:main-0.1.4
+    image: docker.io/luiggip/metrolima-mcp:main-0.1.5
     platform: linux/amd64
     restart: unless-stopped
     environment:

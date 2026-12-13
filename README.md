@@ -47,7 +47,7 @@ Use a station's published name, an alias, or its catalog ID for `origin` and `de
 Pull the published `linux/amd64` image for a `stdio` client.
 
 ```bash
-docker pull docker.io/luiggip/metrolima-mcp:main-0.1.4
+docker pull docker.io/luiggip/metrolima-mcp:main-0.1.5
 ```
 
 Configure your MCP client to start the image over standard input and output. The named volume preserves the SQLite history across runs. The example uses the bundled data for offline testing. Remove the `-e` and `METROLIMA_OFFLINE=1` arguments to enable weekly refreshes.
@@ -57,7 +57,7 @@ Configure your MCP client to start the image over standard input and output. The
   "mcpServers": {
     "metrolima": {
       "command": "docker",
-      "args": ["run", "--rm", "-i", "-e", "METROLIMA_OFFLINE=1", "-v", "metrolima-data:/data", "docker.io/luiggip/metrolima-mcp:main-0.1.4"]
+      "args": ["run", "--rm", "-i", "-e", "METROLIMA_OFFLINE=1", "-v", "metrolima-data:/data", "docker.io/luiggip/metrolima-mcp:main-0.1.5"]
     }
   }
 }
@@ -112,7 +112,7 @@ Ask your agent to refresh the Metropolitano catalog, or call `refresh_catalog` w
 
 New databases default to `$XDG_DATA_HOME/metrolima-mcp/catalog.sqlite3` or `~/.local/share/metrolima-mcp/catalog.sqlite3`. Set `METROLIMA_DB` in the MCP server environment to choose a specific file. Existing installations with `catalogo.sqlite3` keep using that path. On first access, the server copies the legacy records into the English schema inside a transaction, preserving history IDs, timestamps, and refresh state. To update the installed copy, rerun `python -m pip install .` from this branch and restart the MCP client.
 
-MetroLima.info data. Copyright Vanaheimr Digital LLC. [Terms of use](https://metrolima.info/aviso-legal-y-terminos-de-uso/)
+MetroLima.info data. Copyright Vanaheimr Digital LLC. [Third-party data notice](LICENSE) · [MetroLima.info terms of use](https://metrolima.info/aviso-legal-y-terminos-de-uso/)
 
 ## Exercises for learning pathfinding
 

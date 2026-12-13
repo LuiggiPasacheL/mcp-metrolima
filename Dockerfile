@@ -2,7 +2,7 @@ FROM docker.io/library/python:3.13-slim-bookworm AS base
 
 FROM base AS build
 WORKDIR /build
-COPY pyproject.toml README.md ./
+COPY pyproject.toml README.md LICENSE ./
 COPY src/ src/
 RUN python -m venv /opt/venv && /opt/venv/bin/pip install --no-cache-dir .
 
