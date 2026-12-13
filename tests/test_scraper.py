@@ -6,11 +6,12 @@ from metrolima_mcp.scraper import (
     DAY_GROUPS,
     DIRECTION_LABELS,
     NORTHBOUND,
-    ROUTES,
+    DIRECTORY_URL,
     SCHEDULE_HEADINGS,
     SCHEDULE_URL,
     SITE_URL,
     SOUTHBOUND,
+    RouteDirectoryParser,
     scrape_catalog,
 )
 
@@ -20,7 +21,9 @@ def sample_pages() -> dict[str, str]:
     stations = {row["id"]: row["name"] for row in data["stations"]}
     pages = {f"{SITE_URL}/robots.txt": "User-agent: *\nAllow: /"}
     schedule = []
-    for key, (route, code, _) in ROUTES.items():
+    routes = {"regular-c": ("ruta-c", "C"), "expreso-1": ("expreso-1", "EX1"), "expreso-12": ("expreso-12", "EX12")}
+    pages[DIRECTORY_URL] = "".join(f'<a href="/metropolitano/{slug}/">{code}</a>' for slug, code in routes.values())
+    for key, (route, code) in routes.items():
         schedule.append(f'<h4 id="{key}">{code}</h4>')
         page = []
         map_attributes = []
@@ -55,6 +58,12 @@ def sample_pages() -> dict[str, str]:
 
 
 class ScraperTest(unittest.TestCase):
+    def test_discovers_trunk_services_and_ignores_directory_and_duplicate_links(self):
+        parser = RouteDirectoryParser()
+        paths = ("ruta-b", "expreso-13", "lechucero", "alimentadores", "ruta-b")
+        parser.feed("".join(f'<a href="/metropolitano/{path}/">Route</a>' for path in paths))
+        self.assertEqual({route[1] for route in parser.routes.values()}, {"B", "EX13", "L"})
+
     def test_extracts_stop_order_and_schedules_and_reconciles_ex1(self):
         data = scrape_catalog(load_seed_data(), sample_pages().__getitem__)
         services = {(s["code"], s["direction"]): s for s in data["services"]}

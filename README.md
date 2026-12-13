@@ -57,17 +57,17 @@ flowchart LR
 | [`catalog.py`](src/metrolima_mcp/catalog.py) | Loads the catalog and resolves station names and aliases, including spelling without accents. |
 | [`planner.py`](src/metrolima_mcp/planner.py) | Finds direct trips and trips with one transfer using the in-memory catalog. |
 
-The [seed catalog](src/metrolima_mcp/data/trunk_network.json) covers Ruta C, Expreso 1, and Expreso 12. Each direction has its own stop list and weekly operating windows. Days are numbered from `0` (Monday) through `6` (Sunday). A window includes its start time and ends just before its closing time.
+The [seed catalog](src/metrolima_mcp/data/trunk_network.json) covers Ruta C, Expreso 1, and Expreso 12. Each direction has its own stop list and weekly operating windows. Days are numbered from `0` (Monday) through `6` (Sunday). A window includes its start time and ends just before its closing time. For overnight services, days refer to when the window starts.
 
 The planner returns up to three options ordered by fewest transfers and then fewest stops. If a direct trip exists, transfer options need to have fewer stops than the best direct trip. For each leg, the count includes the station where the traveler gets off and excludes the boarding station.
 
-The planner evaluates published service windows at the requested departure time for every leg. Travelers should confirm that the bus stops at their station and that connections and special schedules apply, especially near closing time and on holidays. A traveler who provides an address or landmark is asked for the corresponding station.
+The planner evaluates published service windows at the requested departure time for every leg. The feeder network has a separate directory. Travelers should confirm that the bus stops at their station and that connections and special schedules apply, especially near closing time and on holidays. A traveler who provides an address or landmark is asked for the corresponding station.
 
 ## Refresh and history
 
 The first query attempts a download. A successful download stays current until the following Monday at 00:00 in Lima. The first query that week triggers a refresh, even if it arrives later in the week. Refresh timing follows the current date in Lima. The tool arguments `date` and `time` apply to the requested trip.
 
-The scraper reads the route pages and schedule table, checks that stop counts match the route maps, verifies that the schedule covers the week, and resolves station names. For EX1, it uses the ATU reference to reconcile the known direction labels and the 28 de Julio stop. A different published EX1 schedule requires review before the new catalog can be saved. [MetroLima.info schedules](https://metrolima.info/metropolitano/horario/) · [ATU reference](https://www.gob.pe/institucion/atu/noticias/1087204-atu-el-servicio-expreso-1-del-metropolitano-tambien-funcionara-los-domingos)
+The scraper discovers trunk services from the route directory and reads their individual route pages and the schedule table. It checks that stop counts match the route maps, verifies that the schedule covers the week, and resolves station names. For EX1, it uses the ATU reference to reconcile the known direction labels and the 28 de Julio stop. A different published EX1 schedule requires review before the new catalog can be saved. [MetroLima.info schedules](https://metrolima.info/metropolitano/horario/) · [ATU reference](https://www.gob.pe/institucion/atu/noticias/1087204-atu-el-servicio-expreso-1-del-metropolitano-tambien-funcionara-los-domingos)
 
 Every successful refresh stores a complete version in SQLite. Failed downloads and incomplete data leave the previous catalog in use. A later query can retry after one hour. Set `use_archived_data` to `true` on either tool to read the immediately preceding version directly from SQLite. `plan_trip` returns `catalog_version`, `catalog_captured_at`, and `catalog_status` (`current`, `stale`, or `archived`). The bundled seed has no download timestamp.
 

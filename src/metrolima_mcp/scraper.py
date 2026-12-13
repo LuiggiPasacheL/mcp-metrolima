@@ -13,11 +13,17 @@ from .catalog import load_catalog, load_seed_data, normalize
 SITE_URL = "https://metrolima.info"
 USER_AGENT = "MetrolimaMCP"
 SCHEDULE_URL = f"{SITE_URL}/metropolitano/horario/"
-ROUTES = {
-    "regular-c": ("ruta-c", "C", "Ruta C"),
-    "expreso-1": ("expreso-1", "EX1", "Expreso 1"),
-    "expreso-12": ("expreso-12", "EX12", "Expreso 12"),
+DIRECTORY_URL = f"{SITE_URL}/metropolitano/rutas/"
+SPECIAL_ROUTES = {
+    "super-expreso": ("sx-super-expreso", "SX", "Súper Expreso"),
+    "super-expreso-norte": ("sxn-super-expreso-norte", "SXN", "Súper Expreso Norte"),
+    "lechucero": ("lechucero", "L", "Lechucero"),
 }
+LECHUCERO_SOURCE = "https://www.gob.pe/institucion/atu/noticias/1270249-servicio-lechucero-del-metropolitano-supera-los-123-000-viajes-este-2025"
+SXN_SOUTH_SOURCE = "https://www.gob.pe/institucion/atu/noticias/1043002-metropolitano-desde-hoy-el-superexpreso-norte-y-la-ruta-alimentadora-torre-blanca-amplian-su-recorrido-hasta-la-estacion-22-de-agosto"
+SXN_NORTH_SOURCE = "https://www.gob.pe/institucion/atu/noticias/1080993-desde-este-28-de-diciembre-el-superexpreso-norte-tendra-nuevas-paradas-en-estaciones-del-centro-de-lima"
+SX_SOURCE = "https://www.gob.pe/institucion/atu/noticias/945845-fusion-de-superexpreso-se-incrementaron-los-viajes-de-17-a-29-en-hora-punta-y-se-redujo-el-tiempo-en-estaciones-por-las-mananas"
+STATION_ALIASES = {"2 de mayo": "dos-de-mayo", "dos de mayo": "dos-de-mayo"}
 SOUTHBOUND = "ida"
 NORTHBOUND = "vuelta"
 DIRECTION_LABELS = {SOUTHBOUND: "Norte → Sur", NORTHBOUND: "Sur → Norte"}
@@ -35,6 +41,30 @@ def fetch_text(url: str) -> str:
         if len(content) > limit:
             raise ValueError(f"Response exceeds the size limit at {url}.")
         return content.decode("utf-8")
+
+
+class RouteDirectoryParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.routes: dict[str, tuple[str, str, str]] = {}
+
+    def handle_starttag(self, tag, attrs):
+        if tag != "a":
+            return
+        href = dict(attrs).get("href") or ""
+        match = re.fullmatch(r"/metropolitano/(ruta-[a-z]|expreso-[0-9]+|super-expreso(?:-norte)?|lechucero)/", href)
+        if not match:
+            return
+        slug = match[1]
+        if slug.startswith("ruta-"):
+            code = slug[-1].upper()
+            key, name = f"regular-{slug[-1]}", f"Ruta {code}"
+        elif slug.startswith("expreso-"):
+            number = slug.split("-")[1]
+            key, code, name = slug, f"EX{number}", f"Expreso {number}"
+        else:
+            key, code, name = SPECIAL_ROUTES[slug]
+        self.routes[key] = (slug, code, name)
 
 
 class StopListParser(HTMLParser):
@@ -92,8 +122,9 @@ class StopListParser(HTMLParser):
 
 
 class ScheduleTableParser(HTMLParser):
-    def __init__(self) -> None:
+    def __init__(self, route_keys: set[str]) -> None:
         super().__init__()
+        self.route_keys = route_keys
         self.tables: dict[tuple[str, str], list[list[str]]] = {}
         self.route: str | None = None
         self.direction: str | None = None
@@ -105,9 +136,9 @@ class ScheduleTableParser(HTMLParser):
         if tag == "h4":
             self.route = dict(attrs).get("id")
             self.direction = None
-        elif tag == "h5" and self.route in ROUTES:
+        elif tag == "h5" and self.route in self.route_keys:
             self.text = []
-        elif tag == "table" and self.route in ROUTES and self.direction:
+        elif tag == "table" and self.route in self.route_keys and self.direction:
             key = (self.route, self.direction)
             if key in self.tables:
                 raise ValueError("Duplicate schedule table.")
@@ -185,16 +216,24 @@ def _reconcile_ex1(stop_sequences: dict, windows: dict, reference: dict) -> None
 
 
 def scrape_catalog(previous_data: dict, fetch: Callable[[str], str] = fetch_text) -> dict:
-    urls = {key: f"{SITE_URL}/metropolitano/{route}/" for key, (route, _, _) in ROUTES.items()}
     robots = RobotFileParser()
     robots_text = fetch(f"{SITE_URL}/robots.txt")
     if not re.search(r"(?im)^\s*user-agent\s*:", robots_text):
         raise ValueError("Could not parse robots.txt.")
     robots.parse(robots_text.splitlines())
+    if not robots.can_fetch(USER_AGENT, DIRECTORY_URL):
+        raise ValueError("robots.txt restricts access to the route directory.")
+    directory = RouteDirectoryParser()
+    directory.feed(fetch(DIRECTORY_URL))
+    directory.close()
+    routes = directory.routes
+    if not routes:
+        raise ValueError("No trunk services were found in the route directory.")
+    urls = {key: f"{SITE_URL}/metropolitano/{slug}/" for key, (slug, _, _) in routes.items()}
     if any(not robots.can_fetch(USER_AGENT, url) for url in (SCHEDULE_URL, *urls.values())):
         raise ValueError("robots.txt restricts access to the required pages.")
 
-    schedule_parser = ScheduleTableParser()
+    schedule_parser = ScheduleTableParser(set(routes))
     schedule_parser.feed(fetch(SCHEDULE_URL))
     schedule_parser.close()
     catalog = load_catalog(previous_data)
@@ -208,7 +247,7 @@ def scrape_catalog(previous_data: dict, fetch: Callable[[str], str] = fetch_text
     }
     services = []
     used_stations = set()
-    for key, (_, code, name) in ROUTES.items():
+    for key, (_, code, name) in routes.items():
         stop_parser = StopListParser()
         stop_parser.feed(fetch(urls[key]))
         stop_parser.close()
@@ -224,12 +263,32 @@ def scrape_catalog(previous_data: dict, fetch: Callable[[str], str] = fetch_text
         for direction, stops in stop_parser.stops.items():
             rows = schedule_parser.tables.get((key, SCHEDULE_HEADINGS[direction]))
             windows[direction] = _parse_windows(rows) if rows is not None else []
+            # Some fiches show an inverse stop list without a directional timetable.
+            # Use the published directional hours, with documented exceptions below.
+            if code == "L":
+                windows[direction] = [[[4, 5], "23:30", "04:00"]]
+            elif code == "SXN":
+                windows[direction] = (
+                    [[[0, 1, 2, 3, 4], "05:00", "10:00"]] if direction == SOUTHBOUND
+                    else [[[0, 1, 2, 3, 4], "05:30", "10:00"], *windows[direction]]
+                )
+            elif code == "SX":
+                # The morning service goes from Naranjal toward 28 de Julio per the ATU.
+                rows = schedule_parser.tables.get((key, SCHEDULE_HEADINGS[NORTHBOUND]))
+                if direction == NORTHBOUND:
+                    continue
+                windows[direction] = _parse_windows(rows) if rows else []
+            elif code == "EX3" and not windows[direction]:
+                continue
             if bool(stops) != bool(windows[direction]):
                 raise ValueError(f"The stops and schedule for {code} disagree.")
 
             stop_sequences[direction] = []
             for stop in stops:
                 station_id = catalog.resolve_station(stop)
+                station_id = STATION_ALIASES.get(normalize(stop), station_id)
+                if station_id and station_id not in station_records:
+                    station_records[station_id] = {"id": station_id, "name": "2 de Mayo", "aliases": ["Dos de Mayo"]}
                 if station_id is None:
                     station_id = re.sub(r"[^a-z0-9]+", "-", normalize(stop)).strip("-")
                     if not station_id or (
@@ -247,6 +306,12 @@ def scrape_catalog(previous_data: dict, fetch: Callable[[str], str] = fetch_text
             if not stops:
                 continue
             sources = [urls[key], SCHEDULE_URL]
+            if code == "L":
+                sources = [urls[key], LECHUCERO_SOURCE]
+            elif code == "SXN":
+                sources.append(SXN_SOUTH_SOURCE if direction == SOUTHBOUND else SXN_NORTH_SOURCE)
+            elif code == "SX":
+                sources.append(SX_SOURCE)
             if code == "EX1":
                 sources.extend(url for url in ex1_reference[direction]["sources"] if url not in sources)
             services.append({

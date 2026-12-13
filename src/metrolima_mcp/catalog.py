@@ -23,7 +23,12 @@ class ServiceWindow:
     end: time
 
     def includes(self, departure: datetime) -> bool:
-        return departure.weekday() in self.days and self.start <= departure.time() < self.end
+        day, local_time = departure.weekday(), departure.time()
+        if self.end < self.start:
+            return (day in self.days and local_time >= self.start) or (
+                (day - 1) % 7 in self.days and local_time < self.end
+            )
+        return day in self.days and self.start <= local_time < self.end
 
 
 @dataclass(frozen=True)
@@ -93,7 +98,7 @@ def load_catalog(data: dict | None = None) -> Catalog:
         if set(service.stops).difference(stations):
             raise ValueError(f"{service.code} references stations outside the catalog.")
         if not service.schedule or any(
-            not window.days or set(window.days).difference(range(7)) or window.start >= window.end
+            not window.days or set(window.days).difference(range(7)) or window.start == window.end
             for window in service.schedule
         ):
             raise ValueError(f"{service.code} has invalid service windows.")

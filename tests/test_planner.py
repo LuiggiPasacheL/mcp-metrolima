@@ -6,6 +6,13 @@ from metrolima_mcp.planner import plan_trip
 
 
 class PlannerTest(unittest.TestCase):
+    def test_overnight_window_uses_the_day_when_service_starts(self):
+        window = ServiceWindow((4, 5), time(23, 30), time(4))
+        self.assertFalse(window.includes(datetime(2026, 12, 11, 3)))
+        self.assertTrue(window.includes(datetime(2026, 12, 11, 23, 30)))
+        self.assertTrue(window.includes(datetime(2026, 12, 13, 3, 59)))
+        self.assertFalse(window.includes(datetime(2026, 12, 13, 4)))
+
     @classmethod
     def setUpClass(cls):
         cls.catalog = load_catalog()
