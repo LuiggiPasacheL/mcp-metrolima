@@ -1,0 +1,110 @@
+from dataclasses import replace
+from datetime import date, datetime, time, timedelta
+
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+
+from .catalog import LIMA, normalize
+from .planner import TripPlan, plan_trip as build_trip_plan
+from .storage import CatalogVersion, get_catalog, get_database_path
+
+SPANISH_WEEKDAYS = ("lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo")
+
+mcp = MCPServer(
+    "Metropolitano de Lima",
+    instructions=(
+        "Plan trips between stations in the catalog and present the options in the returned order. "
+        "Respond to travelers in Spanish and preserve published station and service names. "
+        "If a traveler provides an address or landmark, ask for the corresponding station. "
+        "Explain that operating windows are published for the service and that passage at a "
+        "particular station needs confirmation. Mention when the catalog status is stale or archived."
+        " For each leg, give the boarding station, service, direction, terminus and alighting station."
+        " If requested, present excluded_by_schedule separately and identify the legs with no active operating window."
+    ),
+)
+
+
+def _parse_local_date(value: str, today: date) -> date:
+    text = normalize(value)
+    if text == "hoy":
+        return today
+    if text == "manana":
+        return today + timedelta(days=1)
+    if text in SPANISH_WEEKDAYS:
+        return today + timedelta(days=(SPANISH_WEEKDAYS.index(text) - today.weekday()) % 7)
+
+    try:
+        parsed_date = date.fromisoformat(text)
+    except ValueError:
+        parsed_date = None
+    if parsed_date is None or parsed_date.isoformat() != text:
+        raise ToolError("Usa AAAA-MM-DD, hoy, mañana o un día de la semana.")
+    return parsed_date
+
+
+def _catalog_version(now: datetime, use_archived_data: bool) -> CatalogVersion:
+    version = get_catalog(get_database_path(), now, use_archived_data)
+    if version is None:
+        raise ToolError("Todavía no hay una versión anterior archivada del catálogo.")
+    return version
+
+
+@mcp.tool()
+def search_stations(query: str = "", use_archived_data: bool = False) -> list[str]:
+    """Find stations by name. Set use_archived_data to search the most recent archived catalog."""
+    return _catalog_version(datetime.now(LIMA), use_archived_data).catalog.search_stations(query)
+
+
+@mcp.tool()
+def plan_trip(
+    origin: str, destination: str, date: str | None = None, time: str | None = None,
+    use_archived_data: bool = False,
+    include_schedule_exclusions: bool = False,
+) -> TripPlan:
+    """Recommend up to three itineraries based on published service windows.
+
+    Args:
+        origin: Boarding station, for example Estación Central.
+        destination: Destination station, for example Benavides.
+        date: YYYY-MM-DD, hoy, mañana, or a Spanish weekday including today. Defaults to today in Lima.
+        time: Local time in Lima in 24-hour HH:MM format. Defaults to the current time in Lima.
+        use_archived_data: Use the latest archived catalog without requesting web pages.
+        include_schedule_exclusions: Include itineraries excluded because a leg is outside its operating window.
+    """
+    now = datetime.now(LIMA)
+    departure_date = now.date() if date is None else _parse_local_date(date, now.date())
+    departure_time = now.time() if time is None else _parse_local_time(time)
+    version = _catalog_version(now, use_archived_data)
+    plan = build_trip_plan(
+        version.catalog, origin, destination, datetime.combine(departure_date, departure_time, tzinfo=LIMA),
+        include_schedule_exclusions=include_schedule_exclusions,
+    )
+    return replace(
+        plan,
+        catalog_version=version.id,
+        catalog_captured_at=version.captured_at,
+        catalog_status=version.status,
+    )
+
+
+def _parse_local_time(value: str) -> time:
+    text = value.strip()
+    try:
+        parsed_time = time.fromisoformat(text)
+    except ValueError:
+        parsed_time = None
+    if (
+        parsed_time is None
+        or parsed_time.tzinfo is not None
+        or parsed_time.isoformat(timespec="minutes") != text
+    ):
+        raise ToolError("Usa una hora de Lima en formato HH:MM, por ejemplo 07:30.")
+    return parsed_time
+
+
+def main() -> None:
+    mcp.run(transport="stdio")
+
+
+if __name__ == "__main__":
+    main()

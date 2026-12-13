@@ -1,0 +1,95 @@
+{
+  "stations": [
+    {"id": "ramon-castilla", "name": "Ramón Castilla"},
+    {"id": "tacna", "name": "Tacna"},
+    {"id": "jiron-de-la-union", "name": "Jirón de la Unión"},
+    {"id": "colmena", "name": "Colmena"},
+    {"id": "central", "name": "Estación Central"},
+    {"id": "estadio-nacional", "name": "Estadio Nacional"},
+    {"id": "mexico", "name": "México"},
+    {"id": "canada", "name": "Canadá"},
+    {"id": "javier-prado", "name": "Javier Prado"},
+    {"id": "canaval-y-moreyra", "name": "Canaval y Moreyra"},
+    {"id": "aramburu", "name": "Aramburú"},
+    {"id": "domingo-orue", "name": "Domingo Orué"},
+    {"id": "angamos", "name": "Angamos"},
+    {"id": "ricardo-palma", "name": "Ricardo Palma"},
+    {"id": "benavides", "name": "Benavides"},
+    {"id": "28-de-julio", "name": "28 de Julio"},
+    {"id": "plaza-de-flores", "name": "Plaza de Flores"},
+    {"id": "balta", "name": "Balta"},
+    {"id": "bulevar", "name": "Bulevar"},
+    {"id": "estadio-union", "name": "Estadio Unión", "aliases": ["Unión"]},
+    {"id": "escuela-militar", "name": "Escuela Militar"},
+    {"id": "teran", "name": "Terán"},
+    {"id": "rosario-de-villa", "name": "Rosario de Villa"},
+    {"id": "matellini", "name": "Terminal Matellini"}
+  ],
+  "services": [
+    {
+      "code": "C",
+      "name": "Ruta C",
+      "direction": "Norte → Sur",
+      "stops": [
+        "ramon-castilla", "tacna", "jiron-de-la-union", "colmena", "central",
+        "estadio-nacional", "mexico", "canada", "javier-prado", "canaval-y-moreyra",
+        "aramburu", "domingo-orue", "angamos", "ricardo-palma", "benavides", "28-de-julio",
+        "plaza-de-flores", "balta", "bulevar", "estadio-union", "escuela-militar", "teran",
+        "rosario-de-villa", "matellini"
+      ],
+      "schedule": [[[0, 1, 2, 3, 4, 5], "05:00", "23:00"], [[6], "05:00", "22:00"]],
+      "sources": ["https://metrolima.info/metropolitano/ruta-c/"]
+    },
+    {
+      "code": "C",
+      "name": "Ruta C",
+      "direction": "Sur → Norte",
+      "stops": [
+        "matellini", "rosario-de-villa", "teran", "escuela-militar", "estadio-union", "bulevar",
+        "balta", "plaza-de-flores", "28-de-julio", "benavides", "ricardo-palma", "angamos",
+        "domingo-orue", "aramburu", "canaval-y-moreyra", "javier-prado", "canada", "mexico",
+        "estadio-nacional", "central", "colmena", "jiron-de-la-union", "tacna", "ramon-castilla"
+      ],
+      "schedule": [[[0, 1, 2, 3, 4, 5], "05:00", "23:00"], [[6], "05:00", "22:00"]],
+      "sources": ["https://metrolima.info/metropolitano/ruta-c/"]
+    },
+    {
+      "code": "EX1",
+      "name": "Expreso 1",
+      "direction": "Norte → Sur",
+      "stops": [
+        "central", "estadio-nacional", "javier-prado", "canaval-y-moreyra", "angamos",
+        "28-de-julio", "balta", "estadio-union", "teran", "matellini"
+      ],
+      "schedule": [[[0, 1, 2, 3, 4], "05:30", "21:00"], [[5, 6], "06:30", "21:00"]],
+      "sources": [
+        "https://metrolima.info/metropolitano/expreso-1/",
+        "https://www.gob.pe/institucion/atu/noticias/1080365-el-expreso-1-del-metropolitano-ampliara-su-horario-de-servicio-y-tendra-nuevas-paradas-a-partir-de-este-28-de-diciembre",
+        "https://www.gob.pe/institucion/atu/noticias/1087204-atu-el-servicio-expreso-1-del-metropolitano-tambien-funcionara-los-domingos"
+      ]
+    },
+    {
+      "code": "EX1",
+      "name": "Expreso 1",
+      "direction": "Sur → Norte",
+      "stops": [
+        "matellini", "teran", "estadio-union", "balta", "angamos", "canaval-y-moreyra",
+        "javier-prado", "estadio-nacional", "central"
+      ],
+      "schedule": [[[0, 1, 2, 3, 4], "05:00", "21:00"], [[5, 6], "06:00", "21:00"]],
+      "sources": [
+        "https://metrolima.info/metropolitano/expreso-1/",
+        "https://www.gob.pe/institucion/atu/noticias/1080365-el-expreso-1-del-metropolitano-ampliara-su-horario-de-servicio-y-tendra-nuevas-paradas-a-partir-de-este-28-de-diciembre",
+        "https://www.gob.pe/institucion/atu/noticias/1087204-atu-el-servicio-expreso-1-del-metropolitano-tambien-funcionara-los-domingos"
+      ]
+    },
+    {
+      "code": "EX12",
+      "name": "Expreso 12",
+      "direction": "Norte → Sur",
+      "stops": ["central", "estadio-nacional", "javier-prado", "canaval-y-moreyra", "angamos", "benavides"],
+      "schedule": [[[0, 1, 2, 3, 4], "05:45", "10:00"]],
+      "sources": ["https://metrolima.info/metropolitano/expreso-12/"]
+    }
+  ]
+}
