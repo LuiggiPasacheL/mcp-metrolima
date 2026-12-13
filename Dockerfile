@@ -8,6 +8,7 @@ RUN python -m venv /opt/venv && /opt/venv/bin/pip install --no-cache-dir .
 
 FROM base
 ENV METROLIMA_DB=/data/catalog.sqlite3 \
+    HOST=0.0.0.0 \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1
 RUN groupadd --gid 10001 metrolima \

@@ -1,6 +1,6 @@
 # Metrolima MCP
 
-Station-to-station trip planner for the Metropolitano de Lima. It runs locally over `stdio` using the [official MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk). Station names, service names, direction labels, and traveler-facing messages are in Spanish.
+Station-to-station trip planner for the Metropolitano de Lima. It supports `stdio` and [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) through the official MCP Python SDK. Station names, service names, direction labels, and traveler-facing messages are in Spanish.
 
 ## Getting started
 
@@ -44,7 +44,7 @@ Each leg includes the boarding station, service, direction, terminus, and alight
 To build the AI edition locally, run this command from this branch:
 
 ```bash
-docker build -t docker.io/luiggip/metrolima-mcp:ia-0.1.0 .
+docker build -t docker.io/luiggip/metrolima-mcp:ia-0.1.1 .
 ```
 
 Configure your MCP client to start the image over standard input and output. The named volume preserves the SQLite history across runs. The example uses the bundled data for offline testing. Remove the `-e` and `METROLIMA_OFFLINE=1` arguments to enable weekly refreshes.
@@ -54,7 +54,7 @@ Configure your MCP client to start the image over standard input and output. The
   "mcpServers": {
     "metrolima": {
       "command": "docker",
-      "args": ["run", "--rm", "-i", "-e", "METROLIMA_OFFLINE=1", "-v", "metrolima-ia:/data", "docker.io/luiggip/metrolima-mcp:ia-0.1.0"]
+      "args": ["run", "--rm", "-i", "-e", "METROLIMA_OFFLINE=1", "-v", "metrolima-ia:/data", "docker.io/luiggip/metrolima-mcp:ia-0.1.1"]
     }
   }
 }
@@ -62,11 +62,15 @@ Configure your MCP client to start the image over standard input and output. The
 
 Podman supports the same build and run commands. Set the client's `command` to `podman` to use it.
 
+Run `docker compose up -d` to start Streamable HTTP. Set the MCP client's endpoint to `http://127.0.0.1:8080/mcp` from the host or `http://mcp-metrolima:8080/mcp` from the Compose network. Set `METROLIMA_HOST_PORT` to change the published port on the host.
+
+For Kubernetes, use the image's default entrypoint and set `TRANSPORT=http` and `PORT=8080`. To accept requests through a Service, set `METROLIMA_ALLOWED_HOSTS` to the comma-separated names and ports that clients use, such as `mcp-metrolima:8080,mcp-metrolima.assistant.svc.cluster.local:8080`. HTTP listens on all interfaces inside the image and on loopback for a local package installation. Set `HOST` to override the bind address. The HTTP endpoint is intended for a trusted network.
+
 ## Architecture
 
 ```mermaid
 flowchart LR
-    Client["MCP client"] -->|stdio| Server["MCP server"]
+    Client["MCP client"] -->|stdio or HTTP| Server["MCP server"]
     Server --> Storage["Catalog storage"]
     Storage --> Database["SQLite version history"]
     Storage -->|when a refresh is due| Scraper["HTML scraper"]

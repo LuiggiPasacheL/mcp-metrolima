@@ -4,6 +4,7 @@ from datetime import date, datetime, time, timedelta
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.transport_security import TransportSecuritySettings
 
 from .catalog import LIMA, normalize
 from .planner import TripPlan, plan_trip as build_trip_plan
@@ -107,7 +108,34 @@ def _parse_local_time(value: str) -> time:
 
 
 def main() -> None:
-    mcp.run(transport="stdio")
+    transport = os.environ.get("TRANSPORT", "stdio")
+    if transport == "stdio":
+        mcp.run(transport="stdio")
+        return
+    if transport not in {"http", "streamable-http"}:
+        raise SystemExit("TRANSPORT must be stdio, http, or streamable-http.")
+
+    try:
+        port = int(os.environ.get("PORT", "8080"))
+        if not 1 <= port <= 65535:
+            raise ValueError
+    except ValueError:
+        raise SystemExit("PORT must be an integer between 1 and 65535.") from None
+
+    allowed_hosts = ["localhost", "localhost:*", "127.0.0.1", "127.0.0.1:*", "[::1]", "[::1]:*"]
+    for value in os.environ.get("METROLIMA_ALLOWED_HOSTS", "").split(","):
+        if host := value.strip():
+            allowed_hosts.append(host)
+    mcp.run(
+        transport="streamable-http",
+        host=os.environ.get("HOST", "127.0.0.1"),
+        port=port,
+        stateless_http=True,
+        transport_security=TransportSecuritySettings(
+            allowed_hosts=allowed_hosts,
+            allowed_origins=[f"http://{host}" for host in allowed_hosts],
+        ),
+    )
 
 
 if __name__ == "__main__":

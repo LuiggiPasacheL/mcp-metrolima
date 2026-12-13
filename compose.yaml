@@ -1,24 +1,13 @@
 # Desde este directorio: docker compose up -d
 services:
   mcp-metrolima:
-    image: docker.io/luiggip/metrolima-mcp:ia-0.1.0
+    image: docker.io/luiggip/metrolima-mcp:ia-0.1.1
     platform: linux/amd64
     restart: unless-stopped
-    # La etiqueta ia-0.1.0 arranca en stdio. El SDK incluido también sirve /mcp por HTTP.
-    entrypoint: ["/opt/venv/bin/python", "-c"]
-    command:
-      - |
-        from mcp.server.transport_security import TransportSecuritySettings
-        from metrolima_mcp.server import mcp
-
-        hosts = ["mcp-metrolima:8080", "localhost:*", "127.0.0.1:*"]
-        mcp.run(
-            transport="streamable-http", host="0.0.0.0", port=8080,
-            stateless_http=True,
-            transport_security=TransportSecuritySettings(
-                allowed_hosts=hosts, allowed_origins=[f"http://{host}" for host in hosts],
-            ),
-        )
+    environment:
+      TRANSPORT: http
+      PORT: "8080"
+      METROLIMA_ALLOWED_HOSTS: "mcp-metrolima:8080"
     ports:
       - "127.0.0.1:${METROLIMA_HOST_PORT:-8080}:8080"
     volumes:
